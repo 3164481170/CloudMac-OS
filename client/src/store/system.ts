@@ -2,10 +2,12 @@ import { create } from 'zustand'
 import type { SystemSettings } from '@cloudmac/shared'
 import { settingsApi } from '../api'
 
-export const wallpapers = ['星夜雪山', '静谧湖畔', '晨曦原野'].map((name, index) => ({
-  name,
-  url: '/' + index + '.jpg',
-}))
+export const wallpapers = ['星夜雪山', '静谧湖畔', '晨曦原野', '极光海岸', '暮色流云'].map(
+  (name, index) => ({
+    name,
+    url: '/' + index + (index < 3 ? '.jpg' : '.svg'),
+  }),
+)
 interface SystemState extends SystemSettings {
   wallpaperUrl: string
   saving: boolean
@@ -33,7 +35,10 @@ export const useSystemStore = create<SystemState>((set, get) => ({
     revision++
     set({
       ...settings,
-      wallpaperUrl: wallpapers[settings.wallpaper]?.url ?? initial.wallpaperUrl,
+      wallpaperUrl:
+        typeof settings.wallpaper === 'string'
+          ? settings.wallpaper
+          : (wallpapers[settings.wallpaper]?.url ?? initial.wallpaperUrl),
       error: '',
       saving: false,
     })

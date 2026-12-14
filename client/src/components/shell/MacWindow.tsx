@@ -4,7 +4,7 @@ import { Minus, Plus, X, ChevronLeft, Maximize2, Copy } from 'lucide-react'
 import { appById, type Size } from '../../registry/apps'
 import type { DeviceMode } from '../../hooks/useDeviceMode'
 import { useWindowStore, type AppWindow } from '../../store/windows'
-import { AppPlaceholder } from './AppPlaceholder'
+import { Suspense } from 'react'
 
 interface Props {
   win: AppWindow
@@ -112,7 +112,9 @@ export function MacWindow({ win, mode, area, active, onTasks }: Props) {
           </div>
         </div>
         <div className="flex-1 min-h-0 overflow-hidden">
-          <AppPlaceholder app={app} />
+          <Suspense fallback={<p className="p-5">正在载入…</p>}>
+            <app.component />
+          </Suspense>
         </div>
         {phone && (
           <div className="flex justify-center relative items-center h-11 shrink-0">

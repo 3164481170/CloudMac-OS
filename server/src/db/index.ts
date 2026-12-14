@@ -38,6 +38,7 @@ export const settings = sqliteTable('settings', {
   username: text()
     .primaryKey()
     .references(() => users.username),
+  wallpaperUrl: text('wallpaper_url'),
   wallpaper: integer().notNull().default(0),
   theme: text({ enum: ['light', 'dark'] })
     .notNull()
@@ -72,6 +73,11 @@ sqlite.transaction(() => {
  INSERT INTO notes SELECT id,title,body,updated,updated FROM legacy_notes;
  INSERT INTO settings SELECT username,json_extract(preferences,'$.wallpaper'),CASE WHEN json_extract(preferences,'$.dark') THEN 'dark' ELSE 'light' END FROM legacy_users;
  DROP TABLE legacy_notes; DROP TABLE legacy_users;`)
+  if (
+    !sqlite.prepare("SELECT 1 FROM pragma_table_info('settings') WHERE name='wallpaper_url'").get()
+  ) {
+    sqlite.exec('ALTER TABLE settings ADD COLUMN wallpaper_url TEXT')
+  }
 })()
 export const db = drizzle(sqlite)
 export const admin = () => db.select().from(users).get()!
@@ -86,5 +92,6 @@ if (!admin()) {
 export const username = admin().username
 db.insert(settings).values({ username }).onConflictDoNothing().run()
 export function preferences(): SystemSettings {
-  return db.select({ wallpaper: settings.wallpaper, theme: settings.theme }).from(settings).get()!
+  const row = db.select().from(settings).get()!
+  return { wallpaper: row.wallpaperUrl ?? row.wallpaper, theme: row.theme }
 }

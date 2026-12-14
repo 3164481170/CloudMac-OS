@@ -65,10 +65,10 @@ body {
   position: absolute;
   right: max(12px, env(safe-area-inset-right));
   top: calc(50px + env(safe-area-inset-top));
-  width: min(360px, 94vw);
+  width: min(550px, 94vw);
   padding: 14px;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(85px, 1fr));
   gap: 10px;
   border-radius: 20px;
   background: #11203799;
@@ -87,26 +87,6 @@ body {
 }
 .wallpapers button[aria-pressed='true'] img {
   outline: 2px solid white;
-}
-.placeholder {
-  display: flex;
-  text-align: center;
-  height: 100%;
-  overflow: auto;
-  container-type: size;
-  background: linear-gradient(135deg, #c9dcff2b, transparent 80%);
-}
-.placeholder .app-icon {
-  height: clamp(52px, 20cqh, 94px);
-}
-@container (max-height:300px) {
-  .placeholder h2,
-  .placeholder p {
-    margin-block: 5px;
-  }
-  .placeholder h2 {
-    font-size: 18px;
-  }
 }
 .lock-brand {
   position: absolute;

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3200 2000" width="3200" height="2000" preserveAspectRatio="xMidYMid slice">
+ <defs>
+  <linearGradient id="sky" x2=".8" y2="1"><stop stop-color="#0b1766"/><stop offset=".38" stop-color="#2864d7"/><stop offset=".74" stop-color="#77ffed"/><stop offset="1" stop-color="#c7e6ff"/></linearGradient>
+  <linearGradient id="surf" x2=".4" y2="1"><stop stop-color="#93fffa"/><stop offset=".25" stop-color="#21b5d9"/><stop offset=".58" stop-color="#354cef"/><stop offset="1" stop-color="#1d125f"/></linearGradient>
+  <linearGradient id="sea" x2=".8" y2=".8"><stop stop-color="#5effef"/><stop offset=".4" stop-color="#3b7cfa"/><stop offset="1" stop-color="#131350"/></linearGradient>
+ </defs>
+ <path fill="url(#sky)" d="M0 0h3200v2000H0z"/>
+ <path fill="url(#surf)" d="M0 1560C1160 1530 1440 60 3200 0v2000H0Z"/>
+ <path fill="url(#sea)" d="M0 600C1000 1250 1780 2370 3200 840v1160H0Z"/>
+ <path fill="url(#surf)" d="M0 1080C980 2070 2180 960 3200 1470v530H0Z"/>
+</svg>

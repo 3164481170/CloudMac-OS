@@ -14,10 +14,10 @@ export interface NoteItem {
   updatedAt: number
 }
 export interface SystemSettings {
-  wallpaper: number
+  wallpaper: number | string
   theme: 'light' | 'dark'
 }
-export type Session = { username: string; preferences: SystemSettings }
+export type Session = { username: string; workspace: string; preferences: SystemSettings }
 export type Update =
   | { type: 'note'; note: NoteItem }
   | { type: 'delete'; id: string }

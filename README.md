@@ -1,77 +1,94 @@
 # CloudMac OS
 
-面向单个可信管理员的 Linux 自托管 Web 桌面。React 19、Vite、Tailwind CSS、Framer Motion、Zustand 和 react-rnd 构成外壳。Fastify 同源托管静态文件、API 与 WebSocket。Drizzle 和 better-sqlite3 保存账号、备忘录和外观。
+个人 Linux 服务器上的响应式 Web 桌面。同一端口提供 Vite 静态资源、Fastify API、事件同步和真实 PTY。前端采用 React、Tailwind CSS、Framer Motion、Zustand 和 react-rnd，服务端通过 Drizzle 将账号、备忘录和外观写入 SQLite。
 
-## 先明确权限
+**仅适合一个可信管理员。** 登录即可使用服务用户的真实 Shell。访达的路径限制只保护文件 API，终端仍可读取该账号能访问的数据库、CLI 凭据和进程信息。请勿挂载 Docker 套接字、宿主机根目录或敏感系统目录。原生部署使用独立低权限账号。建议通过私网、VPN 或 HTTPS 访问。
 
-**登录者可以通过真实 Bash 执行服务账号有权执行的任何操作。** 访达的根目录限制仅适用于文件 API。终端可以切换目录、访问同一系统用户可读的数据、数据库和进程信息。只授予本人使用，建议通过 VPN 或 SSH 隧道连接。禁止以 root 直接启动服务，禁止挂载 Docker 套接字、宿主机根目录和敏感配置目录。
+## Docker Compose 快速部署
 
-Compose 默认以容器内 UID/GID 1000 运行。终端是在容器内运行的 Bash，文件通过绑定挂载同步到宿主机。需要本机原生 Shell 时，用下文的本机方式在专用低权限 Linux 账号下运行。切勿把服务作为不可信用户共享的沙箱。
-
-## 准备配置
-
-在项目根目录执行。以下命令适用于全新安装，已有 .env 时请保留原配置。
+需要 Linux、Docker Engine、Compose v2 和 BuildKit。默认映射 **3000:3000**，会在所有网卡监听。若只需 SSH 隧道或同机反向代理，在启动前向 .env 加入 `CLOUDMAC_PORT=127.0.0.1:3000`。HTTP 明文连接只建议在本机测试。
 
 ```bash
-umask 077
-cp -n .env.example .env
-openssl rand -hex 24
-openssl rand -hex 32
-```
-
-把两个不同的随机值依次填入 .env 的 ADMIN_PASSWORD 和 JWT_SECRET。保管好登录密码。配置文件不要提交到版本库。
-
-| 变量 | 说明 |
-| --- | --- |
-| ADMIN_USERNAME | 首次初始化管理员名称，示例为 admin |
-| ADMIN_PASSWORD | 首次初始化密码，至少 12 字符、至多 72 字节，以 bcrypt 成本 12 存储 |
-| JWT_SECRET | 至少 32 字符，推荐随机 32 字节的十六进制编码 |
-| WORKSPACE_DIR | 本机运行的文件根目录或 Compose 绑定的宿主机路径，默认 ./workspace |
-| DATA_DIR | 本机数据库目录，默认 ./data，必须在工作区之外。Compose 固定使用 /data 命名卷 |
-| COOKIE_SECURE | 本地 HTTP 设 false，HTTPS 反向代理必须设 true |
-| HOST、PORT | 本机 Fastify 默认 127.0.0.1 和 3000，开发代理指向此端口 |
-| CLOUDMAC_PORT | Compose 对外映射到回环地址的端口，默认 3000 |
-
-本机相对路径以项目根目录为准。账号初始化后修改环境变量不会重置已保存的密码。服务重启使内存中的会话全部失效。JWT 通过 SameSite=Strict、HttpOnly Cookie 传递，12 小时后到期。退出登录会关闭对应会话的所有 WebSocket。使用单实例运行，暂无多进程会话共享。
-
-## Docker Compose 部署
-
-需要 Linux、Docker Engine、BuildKit、Compose v2。先完成 .env。为默认工作区创建一个空目录。已有网盘时将 WORKSPACE_DIR 改为绝对路径，并仅给容器账号授予必要权限。
-
-```bash
-mkdir -p ./workspace
-# 普通 rootful Docker 且当前用户不是 UID 1000 时，仅针对新建空目录执行
-# sudo chown 1000:1000 ./workspace
+git clone https://github.com/3164481170/CloudMac-OS.git
+cd CloudMac-OS
+# 仅新安装时生成配置，已有 .env 会保留
+if [ ! -e .env ]; then
+  (umask 077
+   printf 'ADMIN_USERNAME=admin\nADMIN_PASSWORD=%s\nJWT_SECRET=%s\nCOOKIE_SECURE=false\nMAX_UPLOAD_MB=500\n' \
+     "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" > .env)
+fi
+# 在本机私密查看初始密码并存入密码管理器
+grep '^ADMIN_PASSWORD=' .env
 docker compose config --quiet
 docker compose up -d --build
 docker compose logs -f cloudmac
 ```
 
-在服务器上打开 http://127.0.0.1:3000 。远程电脑可以执行 `ssh -N -L 3000:127.0.0.1:3000 user@server` 后访问相同地址。rootless Docker 使用不同的 UID 映射，可执行 `docker compose exec cloudmac id` 和 `docker compose exec cloudmac test -w /workspace` 排查权限。不要对已有文件树递归放宽权限。
+服务器本机打开 http://127.0.0.1:3000 。客户端可以执行 `ssh -N -L 3000:127.0.0.1:3000 user@server` 后在本机使用相同地址。远程访问前请设置防火墙与 TLS。容器内 Fastify 监听 0.0.0.0:3000，不需要单独运行 Vite。
 
-- 更新源码后再次执行 `docker compose up -d --build`。停止用 `docker compose down`，避免使用会删除数据卷的 -v。
-- 备份前停止写入，用 `docker compose stop`，再用 `docker compose cp cloudmac:/data ./cloudmac-backup` 复制完整数据目录，并单独备份宿主机工作区和 .env。备份后执行 `docker compose start`。恢复时在服务停止期间还原整个目录并确保 UID 1000 可写。
-- 镜像构建可选 BuildKit secret 名为 ca，用于企业代理的可信 CA 证书。默认直接使用系统证书。
+### 持久化与权限
 
-## 本地开发与原生部署
+| 宿主机路径或命名卷 | 容器路径 | 用途 |
+|---|---|---|
+| ./workspace | /data/workspace | 访达根目录与终端初始目录 |
+| ./db-data | /data/db | cloudmac.db 及 SQLite WAL 文件 |
+| codex-config | /root/.codex | CODEX_HOME、登录凭据与配置 |
+| npm-global | /root/.npm-global | 全局 npm 包和 bin 目录 |
 
-Linux 需挂载 /proc，安装 Bash、Node.js 24、npm 11、Python 3、make 和 g++。Debian/Ubuntu 可用 `sudo apt install build-essential python3` 补齐编译工具。node-pty 和 SQLite 驱动需要执行 npm 安装脚本。
+镜像沿用项目的 Node 24 Bookworm Slim。构建阶段安装 Python 3、make、g++，运行镜像提供 Bash、Git、curl 和 CA 证书。一次性 init-dirs 服务只对空的、属于容器 root 的绑定目录设置属主，成功后退出。应用及其 PTY 以 UID/GID 1000 运行，HOME 为 /home/node。/root 只开放目录穿越权限，两个 CLI 目录归 node 所有。已有文件树、NFS 或 rootless Docker 可能需要单独设置映射用户的读写权限。可运行以下命令检查。
 
 ```bash
+docker compose exec cloudmac id
+docker compose exec cloudmac sh -ec 'for d in "$WORKSPACE_DIR" "$DATA_DIR" "$CODEX_HOME" "$NPM_CONFIG_PREFIX"; do ls -ld "$d"; test -w "$d"; done'
+```
+
+- 更新时执行 `git pull --ff-only` 和 `docker compose up -d --build`。正常停止用 `docker compose down`。**不要使用 -v**，否则会删除 CLI 命名卷。保持 Compose 项目名一致以复用命名卷。
+- 备份时先执行 `docker compose stop`。备份 .env、workspace、db-data，并用 `docker compose cp cloudmac:/root/.codex ./codex-backup` 与 `docker compose cp cloudmac:/root/.npm-global ./npm-backup` 导出命名卷。请将备份放在仓库外，限制访问并加密保管。恢复时先停服务，保留目录权限及 UID 1000 对数据的读写权。
+- 从旧版 Compose 的 cloudmac-data 卷升级时，在旧容器仍存在时先停止写入，将旧 /data 中的数据库和 WAL 文件一起复制到 ./db-data。旧工作区若使用了自定义路径，请同步修改绑定源。核实迁移结果前保留旧卷。若只有旧版 cloud.db，服务会备份到 cloudmac.db 并迁移表结构。旧笔记缺少创建时间时沿用原修改时间。
+
+### 环境参数
+
+| 变量 | 默认值或要求 |
+|---|---|
+| ADMIN_USERNAME、ADMIN_PASSWORD | 首次启动时设置。密码至少 12 字符、最多 72 个 UTF-8 字节，使用 bcrypt 哈希保存。修改环境变量不会覆盖已有账号 |
+| JWT_SECRET | 必填，至少 32 字符。建议用 openssl rand -hex 32 生成 |
+| COOKIE_SECURE | HTTP 本机测试用 false，外部 HTTPS 必须改为 true |
+| MAX_UPLOAD_MB | 每个文件上限，默认 500，按 MiB 计算 |
+| CLOUDMAC_PORT | 仅 Compose 使用，默认 3000，支持 127.0.0.1:3000 |
+| HOST、PORT | 原生启动默认 127.0.0.1 和 3000 |
+| WORKSPACE_DIR、DATA_DIR | 原生默认 ./workspace、./data，均以项目根目录为基准。数据库需位于工作区外。Compose 使用上表所列固定容器路径 |
+| SHELL | 原生使用登录 Shell 或 /bin/bash。容器固定 /bin/bash |
+
+JWT 写入 HttpOnly、SameSite=Strict Cookie，有效期 12 小时。注销、过期或重启使当前会话失效，需重新登录。会话存于内存，部署单个实例。
+
+## 本地开发
+
+Linux 需要 /proc、Bash、Node.js 24、npm 11、Python 3、make、g++。在 Debian 或 Ubuntu 可用 `sudo apt install build-essential python3` 补齐工具。安装依赖时需允许 node-pty 和 better-sqlite3 执行原生构建脚本。
+
+```bash
+# 如尚未生成 .env，复制模板并填入管理员账号、密码和随机密钥
+cp -n .env.example .env
 npm ci
-npm run check
-npm run build
-npm test
 npm run dev
 ```
 
-开发时打开 http://localhost:5173 ，Vite 将 /api 和 /ws 转发到本机 3000 端口。开发服务器仅用于本机调试。生产请停止开发服务，执行 `npm run build && npm start`，在 http://127.0.0.1:3000 访问同源生产包。测试在本机 39173 端口运行独立临时数据库和工作区，覆盖匿名拒绝、符号链接、路径穿越、文件操作、笔记版本冲突、PTY 和注销。
+访问 http://localhost:5173 。Vite 会代理 /api 和 /ws 到本机 3000 端口。后端配置优先级从高到低为进程环境、server/.env、根目录 .env。生产原生部署先停止开发进程，再执行 `npm run build && npm start`。
 
-前端桌面回归测试需要已安装的 Chromium。执行 `npm run build` 后，从根目录执行 `npm run test:shell -w client`。测试默认使用 /usr/bin/chromium，可通过 CHROMIUM_PATH 指定可执行文件。测试在本机 39174 端口使用临时数据库，覆盖登录失败、窗口管理、响应式断点、触屏任务切换、外观持久化与 401 回锁。
+```bash
+npx tsc --noEmit
+npm run check
+npm run build
+npm test
+CHROMIUM_PATH=/usr/bin/chromium npm run test:shell -w client
+```
 
-## HTTPS、手机与 PWA
+两套测试分别使用临时工作区和 39173、39174 端口。浏览器测试依赖已安装的 Chromium 和最新的生产构建，覆盖断点、窗口、上传预览、笔记保存、终端按键、重连、壁纸持久化和会话失效。可设置 SCREENSHOT_DIR 输出截图。
 
-手机安装需使用受信任的 HTTPS 域名。建议在私有网络内用 Caddy 终止 TLS，将域名指向服务器并配置证书。例如将以下内容放入 Caddyfile，替换示例域名。
+## HTTPS 和 WebSocket
+
+在同机反代场景，设置 `CLOUDMAC_PORT=127.0.0.1:3000` 与 `COOKIE_SECURE=true` 后重新执行 `docker compose up -d`。替换域名和证书路径。代理应保留浏览器的 Host 与 Origin，支持 /ws/terminal 和 /api/events 的 Upgrade。出现“来源无效”时检查外部协议、域名和端口。
+
+### Caddy
 
 ```caddyfile
 desktop.example.com {
@@ -79,46 +96,119 @@ desktop.example.com {
 }
 ```
 
-设置 COOKIE_SECURE=true 后重新创建容器。代理必须保留浏览器的 Host 和 Origin，支持 WebSocket Upgrade，并允许所需上传大小和长连接。登录出现来源无效时检查协议、主机和非标准端口。iOS Safari 使用分享菜单中的“添加到主屏幕”，Android Chrome 选择“安装应用”或“添加到主屏幕”。清单采用 standalone，依赖在线服务，无离线文件缓存。
+Caddy 默认处理 HTTPS 和 WebSocket 转发。域名和证书签发条件需预先满足。
 
-## 使用和扩展
+### Nginx
 
-- 阶段 3 中四个应用先显示响应式占位页。点击“打开”后才加载已有业务组件，终端也在这时建立 PTY。可直接通过顶栏切换主题和三张内置壁纸。
-- 桌面 ≥1024px。标题栏拖动，边缘缩放，红黄绿依次为关闭、最小化、最大化或还原。访达与终端可以用标题栏加号开新窗口。Dock 末尾切换任务。
-- 平板 768–1023px 默认最大化。手机 <768px 主屏网格启动应用，顶部主屏按钮或底部横条返回，右下角切换任务。终端 Ctrl 对下一个按键生效。关闭窗口或网络中断会结束当前 PTY，需要长期任务请自行使用 tmux 等工具。
-- 访达使用 Linux 目录描述符逐级打开目录，拒绝点路径、符号链接、特殊文件和多硬链接文件。每个文件限制 500 MiB，同名上传不覆盖，目录会递归删除全部内容。删除不可撤回。图片预览上限 20 MiB，文本及 Markdown 预览上限 2 MiB，Markdown 不加载外部图片。
-- 备忘录输入停止 400 毫秒后保存，其他在线设备通过 /api/events 收到更新。并发修改出现冲突时先复制草稿再刷新。确认显示已保存再退出。设置支持三张内置高清壁纸与深浅模式。
-- 新应用在 client/src/apps 下默认导出响应式 React 组件，然后在 client/src/registry/apps.ts 添加记录，使用唯一 id、name、Lucide icon、lazy 加载的 component、defaultSize、minSize、allowMultiple 和 pinToDock。可选 color 设置图标底色，placeholder 提供启动前的说明文字，省略后直接打开应用。容器提供完整可用高度，用容器查询适应大小。外壳位于 client/src/components/shell。client/src/store 下的 auth.ts、system.ts 和 windows.ts 分别管理登录、外观和窗口。client/src/api 统一携带 Cookie 和处理 401。跨端类型在 shared/src/index.ts。
-- 服务入口为 server/src/index.ts。数据库初始化位于 server/src/db，业务路由位于 server/src/routes。新路由在 auth(api) 之后注册，共用 requireAuth 钩子。
+把 map 放在 http 上下文。请求上限要比单文件限制略大，以容纳 multipart 边界。
 
-## 壁纸
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+server {
+    listen 443 ssl;
+    server_name desktop.example.com;
+    ssl_certificate /etc/letsencrypt/live/desktop.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/desktop.example.com/privkey.pem;
+    client_max_body_size 510m;
 
-三张本地壁纸来自 Unsplash，见[使用许可](https://unsplash.com/license)与原图 [星夜雪山](https://images.unsplash.com/photo-1519681393784-d120267933ba)、[静谧湖畔](https://images.unsplash.com/photo-1470770841072-f978cf4d019e)、[晨曦原野](https://images.unsplash.com/photo-1470252649378-9c29740c9fa8)。
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_read_timeout 12h;
+        proxy_send_timeout 12h;
+    }
+}
+```
 
-## 阶段 2 接口
+运行 `nginx -t` 检查配置再重载服务。iOS Safari 通过分享菜单选择“添加到主屏幕”，Android Chrome 选择“安装应用”。清单使用 standalone，应用依赖在线服务。
 
-本机启动时，环境变量优先级从高到低为进程环境、server/.env、根目录 .env。可复制 server/.env.example 单独配置后端。Compose 使用根目录 .env。SHELL 默认取登录 Shell，取不到时使用 /bin/bash。请使用支持交互模式的 Shell。
+## 在网页终端使用 Codex CLI
 
-数据库默认位于 ./data/cloudmac.db。首次升级前请停掉旧进程并备份。若仅存在旧版 cloud.db，服务会通过 SQLite 备份接口创建新库，保留原文件。旧备忘录以原修改时间作为初始创建时间。确认升级成功后再归档旧库。
+打开终端后可执行以下命令。镜像中 NPM_CONFIG_PREFIX 指向 /root/.npm-global，其 bin 目录已加入 PATH，CODEX_HOME 指向 /root/.codex。请直接使用当前用户安装。
+
+```bash
+pwd
+npm prefix -g
+npm install -g @openai/codex
+codex --version
+codex login --device-auth
+codex login status
+cd /data/workspace
+codex
+```
+
+按终端给出的地址与一次性代码，在自己的浏览器完成授权。若账号未启用设备代码方式，按提示启用或执行 `codex login` 选择受支持的登录方式。不要把设备代码、密钥或 auth.json 发给他人。原生部署的工作目录以 WORKSPACE_DIR 为准。
+
+- 执行 `stty size` 查看当前行列数。窗口缩放和最大化后，前端会重新适配 xterm 并同步 PTY 尺寸。手机和平板横向滚动快捷栏，点亮 Ctrl 后按 c 即可中断命令。
+- 连接断开会销毁 PTY。“重新连接”创建新 Shell。已安装的 CLI 和持久化配置仍在，未结束的交互进程不会恢复。容器重建不保留未挂载目录内的改动。
+- Codex 可以使用服务账号的文件权限。运行前确认当前目录和工作区的信任范围。更新 CLI 可执行 `npm install -g @openai/codex@latest`。
+
+## 应用与扩展
+
+- 桌面宽度 ≥1024px。标题栏拖动，边缘缩放，红黄绿键关闭、最小化、最大化或还原。访达与终端支持加号新建窗口。平板 768–1023px 默认最大化。手机 <768px 点击主屏图标进入应用，通过底部操作条返回或切换任务。
+- 访达支持列表和网格、拖放与批量上传。右键或点击行尾的 ··· 打开菜单。文件夹下载为 ZIP。路径逐级检查，忽略符号链接、特殊文件与多硬链接文件。同名上传不会覆盖，删除目录会递归删除其内容。图片预览上限 20 MiB，文本和 Markdown 上限 2 MiB。SVG 用图片模式展示。
+- 备忘录支持标题搜索和 Markdown 编辑、分栏、预览。停止输入 800 毫秒后自动保存。看到“已保存”再退出。在线设备通过事件推送同步。冲突时先复制草稿再刷新。
+- 设置可查看当前账号和服务端目录，切换主题、五张内置壁纸或指定 HTTP(S) 图片直链。自定义图片由浏览器向图片站请求，需考虑访问隐私和链接长期有效性。HTTPS 页面请使用 HTTPS 图片。
+
+### 注册新应用
+
+在 client/src/apps/hello/index.tsx 导出响应式组件。容器会提供完整可用高度，窄布局建议使用容器查询。
+
+```tsx
+export default function Hello() {
+  return <main className="h-full overflow-auto p-6">你好，CloudMac！</main>
+}
+```
+
+在 client/src/registry/apps.ts 的 lucide-react 导入列表加入 Smile，在 apps 数组内添加以下记录。
+
+```ts
+{
+  id: 'hello',
+  name: '问候',
+  icon: Smile,
+  color: 'linear-gradient(#73d6bc, #178772)',
+  component: lazy(() => import('../apps/hello')),
+  defaultSize: { width: 640, height: 440 },
+  minSize: { width: 320, height: 240 },
+  allowMultiple: false,
+  pinToDock: true,
+},
+```
+
+id 必须唯一。手机 Dock 仅显示前四个固定应用，新应用仍会出现在主屏。外壳位于 client/src/components/shell，登录、外观和窗口分别由 client/src/store 中的 auth、system 和 windows 管理。HTTP 请求用 client/src/api 的 api 函数，跨端类型放在 shared/src/index.ts，新增受保护路由在 server/src/index.ts 的 auth(api) 之后注册。
+
+三张风景图片来自 Unsplash，见[许可](https://unsplash.com/license)和原图 [星夜雪山](https://images.unsplash.com/photo-1519681393784-d120267933ba)、[静谧湖畔](https://images.unsplash.com/photo-1470770841072-f978cf4d019e)、[晨曦原野](https://images.unsplash.com/photo-1470252649378-9c29740c9fa8)。其余两张为本地 SVG 渐变壁纸。
+
+## API 参考
 
 JSON 成功响应为 `{"success":true,"data":...}`，失败响应为 `{"success":false,"error":"说明"}`。文件下载直接返回字节流。时间字段为 Unix 毫秒。登录后请求需携带 session Cookie。浏览器的 Origin 应与服务地址一致。
 
 | 方法 | 路径 | 参数或用途 |
 |---|---|---|
 | POST | /api/auth/login | JSON 传 username 和 password，每个来源 IP 每分钟最多 10 次 |
-| GET | /api/auth/me | 当前账号及 preferences |
+| GET | /api/auth/me | 当前账号、workspace 及 preferences |
 | POST | /api/auth/logout | 注销 Cookie 并断开此会话的连接 |
 | GET | /api/files/list | 查询参数 path，空字符串或 / 为根目录，文件夹优先 |
 | POST | /api/files/mkdir | JSON 传完整 path 或父目录 path 和 name |
 | POST | /api/files/upload | multipart 的 file 字段，目录 path 可放在查询或表单中，可通过查询参数 name 指定文件名 |
-| GET | /api/files/download | 查询参数 path 为文件路径，安全类型可用 preview=1 内联预览 |
+| GET | /api/files/download | 查询参数 path 为文件或目录路径，安全类型可用 preview=1 内联预览 |
 | PATCH | /api/files/rename | JSON 传 oldPath、newPath，支持移动，不覆盖目标 |
 | DELETE | /api/files | JSON 或查询参数 path，递归删除，禁止删除根目录 |
 | GET | /api/notes | q 或 keyword 搜索标题和正文，按修改时间倒序 |
 | POST | /api/notes | JSON 传 title、content，允许空白新建 |
 | PUT | /api/notes/:id | JSON 传 title、content，可附 updatedAt 做版本校验，冲突返回 409 |
 | DELETE | /api/notes/:id | 删除备忘录 |
-| GET、PUT | /api/settings | 读取或更新 wallpaper（0–2）和 theme（light、dark） |
+| GET、PUT | /api/settings | 读取或更新 wallpaper（0–4 或 HTTP(S) URL）和 theme（light、dark） |
 | WebSocket | /api/events | 推送备忘录和设置变动 |
 | WebSocket | /ws/terminal | 一个连接对应一个 PTY，握手时验证 Cookie |
 

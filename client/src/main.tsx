@@ -20,7 +20,10 @@ function System() {
     <MotionConfig reducedMotion="user">
       <div
         className={`os h-[100dvh] w-screen overflow-hidden select-none ${screen.mode} ${theme}`}
-        style={{ backgroundImage: 'url(' + wallpaperUrl + ')', maxHeight: screen.height }}
+        style={{
+          backgroundImage: 'url(' + JSON.stringify(wallpaperUrl) + ')',
+          maxHeight: screen.height,
+        }}
       >
         {ready && (isAuthenticated ? <Shell mode={screen.mode} /> : <LockScreen />)}
       </div>

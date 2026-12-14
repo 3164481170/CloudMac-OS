@@ -20,6 +20,8 @@ export function terminal(api: FastifyInstance) {
       env: {
         HOME: process.env.HOME,
         PATH: process.env.PATH,
+        ...(process.env.CODEX_HOME && { CODEX_HOME: process.env.CODEX_HOME }),
+        ...(process.env.NPM_CONFIG_PREFIX && { NPM_CONFIG_PREFIX: process.env.NPM_CONFIG_PREFIX }),
         SHELL: shell,
         TERM: 'xterm-256color',
         LANG: 'C.UTF-8',

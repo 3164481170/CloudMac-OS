@@ -5,7 +5,7 @@ import rate from '@fastify/rate-limit'
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
 import type { WebSocket } from 'ws'
-import { admin, preferences, secret, username } from '../db/index.js'
+import { admin, preferences, secret, workspace, username } from '../db/index.js'
 
 const secure = process.env.COOKIE_SECURE === 'true'
 const sessions = new Map<string, Set<WebSocket>>()
@@ -49,7 +49,7 @@ export async function auth(api: FastifyInstance) {
   await api.register(jwt, { secret: secret!, cookie: { cookieName: 'session', signed: false } })
   await api.register(rate, { global: false })
   api.addHook('onRequest', requireAuth)
-  const profile = () => ({ username, preferences: preferences() })
+  const profile = () => ({ username, workspace, preferences: preferences() })
   api.post(
     '/api/auth/login',
     { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },

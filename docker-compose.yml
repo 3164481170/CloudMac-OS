@@ -1,20 +1,47 @@
 services:
+  # Docker can create empty bind sources as root. Never recursively change existing files.
+  init-dirs:
+    image: node:24-bookworm-slim
+    user: "0:0"
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    volumes:
+      - ./workspace:/data/workspace
+      - ./db-data:/data/db
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        for d in /data/workspace /data/db; do
+          if [ "$$(stat -c %u "$$d")" = 0 ] && [ -z "$$(ls -A "$$d")" ]; then
+            chown 1000:1000 "$$d"
+          fi
+        done
   cloudmac:
     build: .
+    depends_on:
+      init-dirs:
+        condition: service_completed_successfully
     init: true
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${CLOUDMAC_PORT:-3000}:3000"
+      - "${CLOUDMAC_PORT:-3000}:3000"
     environment:
       ADMIN_USERNAME: ${ADMIN_USERNAME:?set ADMIN_USERNAME}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      WORKSPACE_DIR: /data/workspace
+      DATA_DIR: /data/db
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-500}
     volumes:
-      - ${WORKSPACE_DIR:-./workspace}:/workspace
-      - cloudmac-data:/data
+      - ./workspace:/data/workspace
+      - ./db-data:/data/db
+      - codex-config:/root/.codex
+      - npm-global:/root/.npm-global
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 256
 volumes:
-  cloudmac-data:
+  codex-config:
+  npm-global:

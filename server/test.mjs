@@ -17,6 +17,7 @@ const env = {
   JWT_SECRET: crypto.randomUUID(),
   WORKSPACE_DIR: work,
   DATA_DIR: tmp + '/data',
+  MAX_UPLOAD_MB: '1',
   PORT: '39173',
   HOST: '127.0.0.1',
   COOKIE_SECURE: 'false',
@@ -74,6 +75,7 @@ try {
   await call('auth/login', { username: 'admin', password })
   await rejectSocket(socket('https://invalid.example'), 403)
   assert.equal((await call('auth/me')).username, 'admin')
+  assert.equal((await call('auth/me')).workspace, work)
   await call('files/list?path=..%2Fetc', null, 400)
   await call('files/list?path=link', null, 400)
   await call('files/download?path=link', null, 403)
@@ -84,6 +86,9 @@ try {
   form.append('file', new Blob(['ok']), 'a.txt')
   await call('files/upload?path=', form)
   await call('files/upload?path=', form, 409)
+  const large = new FormData()
+  large.append('file', new Blob([new Uint8Array(1024 * 1024 + 1)]), 'large')
+  await call('files/upload', large, 413)
   const list = await call('files/list?path=/')
   assert.deepEqual(
     list.map((e) => e.path),
@@ -97,6 +102,10 @@ try {
   await move('dir/nested/b.txt', 200)
   assert.equal(await call('files/download?path=dir/nested/b.txt', null), 'ok')
   symlinkSync(tmp, work + '/dir/nested/outside')
+  const zip = await fetch(origin + '/api/files/download?path=dir', { headers })
+  assert.equal(zip.headers.get('content-type'), 'application/zip')
+  const bytes = Buffer.from(await zip.arrayBuffer())
+  assert.ok(bytes.includes('dir/nested/b.txt') && !bytes.includes('outside'))
   await call('files', { path: 'dir' }, 200, 'DELETE')
   assert.deepEqual(await call('files/list'), [])
   const note = await call('notes', { title: 'abc', content: 'Hi there' })
@@ -109,6 +118,12 @@ try {
   const settings = { theme: 'dark', wallpaper: 1 }
   await call('settings', settings, 200, 'PUT')
   assert.deepEqual(await call('settings'), settings)
+  const custom = 'https://example.com/cloud.jpg'
+  await call('settings', { wallpaper: custom }, 200, 'PUT')
+  assert.equal((await call('settings')).wallpaper, custom)
+  await call('settings', { wallpaper: 'file:///invalid' }, 400, 'PUT')
+  await call('settings', { wallpaper: 4 }, 200, 'PUT')
+  assert.equal((await call('settings')).wallpaper, 4)
   const open = async () => {
     const ws = socket()
     let output = '',

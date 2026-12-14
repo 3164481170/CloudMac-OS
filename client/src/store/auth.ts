@@ -4,7 +4,7 @@ import { authApi, configureUnauthorized, resetSession } from '../api'
 import { useSystemStore } from './system'
 import { useWindowStore } from './windows'
 interface AuthState {
-  user: Pick<Session, 'username'> | null
+  user: Pick<Session, 'username' | 'workspace'> | null
   isAuthenticated: boolean
   isLoading: boolean
   initialize: () => Promise<void>
@@ -16,7 +16,11 @@ export const useAuthStore = create<AuthState>((set, get) => {
   function accept(session: Session) {
     resetSession()
     useSystemStore.getState().apply(session.preferences)
-    set({ user: { username: session.username }, isAuthenticated: true, isLoading: false })
+    set({
+      user: { username: session.username, workspace: session.workspace },
+      isAuthenticated: true,
+      isLoading: false,
+    })
   }
   return {
     user: null,

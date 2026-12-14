@@ -89,7 +89,8 @@ try {
   await shot('Desktop')
   for (const title of ['访达', '备忘录', '终端', '系统设置']) {
     await click('nav [title="' + title + '"]')
-    await focused.getByRole('heading', { name: title }).waitFor()
+    assert.equal(await focused.getAttribute('aria-label'), title)
+    await focused.locator('main').waitFor()
     assert.equal(await page.locator('.dock i').count(), 1)
     await focused.locator('[title=关闭]').click()
   }
@@ -143,14 +144,147 @@ try {
   await click('[title=切换深色模式]')
   await page.waitForSelector('.os.dark')
   await click('[title=切换壁纸]')
-  await page.getByText('静谧湖畔').click()
+  await page.locator('.wallpapers').getByText('静谧湖畔').click()
   await page.waitForSelector('.os[style*="1.jpg"]')
   await page.reload()
   await page.waitForSelector('.os.dark[style*="1.jpg"]')
   await click('nav [title=备忘录]')
-  await focused.getByText('打开备忘录').click()
+
   await page.waitForSelector('.notes')
-  await click('[title=退出登录]')
+  const edits = []
+  page.on('request', (r) => {
+    if (r.method() === 'PUT' && r.url().includes('/api/notes/')) edits.push(r.url())
+  })
+  await click('[title=新建备忘录]')
+  await page.fill('[placeholder=标题]', '项目计划')
+  await page.fill('.notes textarea', '# 下一步\n\n- 测试窗口\n- 检查同步')
+  await page.getByText('保存中...', { exact: true }).waitFor()
+  await delay(350)
+  assert.equal(edits.length, 0)
+  await page.getByText('已保存', { exact: true }).waitFor()
+  assert.equal(edits.length, 1)
+  await click('[title=分栏]')
+  await page.locator('.markdown h1').waitFor()
+  await shot('Notes')
+  await resize(390)
+  await click('[title=返回列表]')
+  await page.getByText('项目计划').click()
+  await click('[title=预览]')
+  await page.locator('.markdown h1').waitFor()
+  await shot('NotesPhone')
+  await resize(1440, 900)
+  await focused.locator('[title=关闭]').click()
+  await click('nav [title=访达]')
+  page.once('dialog', (d) => d.accept('项目资料'))
+  await click('[title=新建文件夹]')
+  await page.locator('.file-row').getByText('项目资料').waitFor()
+  await page.locator('.file-row').getByText('项目资料').click()
+  await page.getByText('文件夹为空').waitFor()
+  const transfer = await page.evaluateHandle(() => {
+    const dt = new DataTransfer()
+    dt.items.add(new File(['drop test'], 'notes.txt', { type: 'text/plain' }))
+    return dt
+  })
+  await page.dispatchEvent('.finder', 'drop', { dataTransfer: transfer })
+  await page.getByText('notes.txt').waitFor()
+  await page.locator('.finder .tools').getByText('云盘').click()
+  await click('[aria-label="项目资料 更多操作"]')
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('menuitem', { name: '下载 ZIP' }).click()
+  const zip = await downloading
+  assert.equal(zip.suggestedFilename(), '项目资料.zip')
+  assert.equal(await zip.failure(), null)
+  const data = (name, content) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(content) })
+  await page.setInputFiles('.finder input[type=file]', [
+    data('开发日志.md', '# 阶段四'),
+    data('setup.sh', 'echo ok'),
+    data(
+      'mark.svg',
+      '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60"><circle cx="30" cy="30" r="25" fill="blue"/></svg>',
+    ),
+  ])
+  await page.getByText('mark.svg').waitFor()
+  await page.getByText('开发日志.md').click()
+  await page.getByText('阶段四').waitFor()
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await click('[title=复制文本]')
+  await page.getByText('已复制').waitFor()
+  await click('[title=关闭预览]')
+  await page.getByText('mark.svg').click()
+  await page.waitForFunction(
+    () => document.querySelector('.finder .markdown img')?.naturalWidth === 60,
+  )
+  await click('[title=关闭预览]')
+  await click('[title=网格视图]')
+  await shot('Finder')
+  await page.getByText('setup.sh').click({ button: 'right' })
+  page.once('dialog', (d) => d.accept('install.sh'))
+  await page.getByText('重命名').click()
+  await page.getByText('install.sh').waitFor()
+  await resize(390)
+  assert.equal(await page.locator('.finder aside').isVisible(), false)
+  await page.tap('[aria-label="install.sh 更多操作"]')
+  await shot('FileMenu')
+  page.once('dialog', (d) => d.accept())
+  await page.getByRole('menuitem', { name: '删除' }).click()
+  await page.getByText('install.sh').waitFor({ state: 'detached' })
+  await resize(1440, 900)
+  await focused.locator('[title=关闭]').click()
+  await click('nav [title=系统设置]')
+  const settings = page.locator('.settings')
+  await settings.getByText('极光海岸').click()
+  await page.waitForSelector('.os[style*="3.svg"]')
+  await settings.locator('input').fill(origin + '/4.svg')
+  await settings.getByText('应用', { exact: true }).click()
+  await page.waitForSelector('.os[style*="4.svg"]')
+  await settings.getByText(root + '/work').waitFor()
+  await shot('Settings')
+  await focused.locator('[title=关闭]').click()
+  const frames = []
+  page.on('websocket', (ws) => {
+    if (ws.url().endsWith('/ws/terminal'))
+      ws.on('framesent', (frame) => frames.push(JSON.parse(frame.payload)))
+  })
+  await click('nav [title=终端]')
+  await page.waitForSelector('.xterm')
+  await delay(550)
+  const cols = () => frames.findLast((f) => f.type === 'resize').cols
+  const original = cols()
+  await focused.locator('[title=最大化或还原]').click()
+  await delay(380)
+  assert.ok(cols() > original)
+  await focused.locator('[title=最大化或还原]').click()
+  await delay(380)
+  assert.equal(cols(), original)
+  await resize(390)
+  assert.deepEqual(await page.locator('.terminal button').allTextContents(), [
+    'Esc',
+    'Tab',
+    'Ctrl',
+    'Enter',
+    '↑',
+    '↓',
+    '←',
+    '→',
+    '/',
+    '-',
+    '~',
+  ])
+  await page.getByText('Ctrl', { exact: true }).tap()
+  await page.keyboard.press('c')
+  await delay(150)
+  assert.ok(frames.some((f) => f.type === 'input' && f.data === '\x03'))
+  await page.keyboard.type('exit 4')
+  await page.getByText('Enter', { exact: true }).tap()
+  await page.getByText('重新连接').waitFor()
+  await page.getByText('重新连接').tap()
+  await delay(500)
+  await page.waitForSelector('.xterm')
+  await shot('Terminal')
+  await resize(1440, 900)
+  await focused.locator('[title=关闭]').click()
+  await click('nav [title=系统设置]')
+  await page.locator('.settings').getByText('退出登录').click()
   await page.waitForSelector('.login')
   await page.fill('[name=username]', 'admin')
   await page.fill('[name=password]', password)
@@ -161,7 +295,9 @@ try {
   await page.waitForSelector('.login')
   assert.equal(await page.locator('.panel').count(), 0)
   assert.deepEqual(errors, [])
-  console.log('PASS: login, PWA, windows, responsive shell, settings, logout and 401')
+  console.log(
+    'PASS: login, PWA, windows, responsive shell, Finder, Notes, Terminal, Settings, logout and 401',
+  )
 } finally {
   await browser?.close()
   if (server.exitCode === null && server.signalCode === null) {

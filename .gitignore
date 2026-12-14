@@ -12,3 +12,6 @@ shared/downloads/
 *.sqlite*
 library-files/
 scratch/
+db-data/
+.codex/
+.npm-global/

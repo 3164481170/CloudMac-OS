@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
-import { SquarePen, Trash2, List, Eye, Columns2, PenLine } from 'lucide-react'
+import { SquarePen, Trash2, ChevronLeft, Eye, Columns2, PenLine } from 'lucide-react'
 import type { NoteItem, Update } from '@cloudmac/shared'
-import { api } from '../api'
+import { api } from '../../api'
 type Draft = { value: NoteItem; saving: boolean; timer?: number; error?: string }
 export default function Notes() {
   const [notes, set] = useState<NoteItem[]>([]),
     [id, choose] = useState(''),
     [query, search] = useState(''),
-    [mode, view] = useState('split')
+    [mode, view] = useState('edit')
   const [list, toggle] = useState(true)
   const drafts = useRef(new Map<string, Draft>()).current
   const selected = notes.find((n) => n.id === id)
   const pending = drafts.get(id)
+  const version = useRef(0)
   function merge(note: NoteItem) {
     set((old) =>
       old.some((n) => n.id === note.id && n.updatedAt > note.updatedAt)
@@ -33,7 +34,7 @@ export default function Notes() {
         merge(saved)
       } else {
         d.value = { ...d.value, updatedAt: saved.updatedAt }
-        void save(d)
+        if (d.timer === undefined) void save(d)
       }
     } catch (e) {
       d.saving = false
@@ -48,14 +49,22 @@ export default function Notes() {
     drafts.set(id, draft)
     merge(draft.value)
     clearTimeout(draft.timer)
-    draft.timer = window.setTimeout(() => save(draft), 400)
+    draft.timer = window.setTimeout(() => {
+      draft.timer = undefined
+      void save(draft)
+    }, 800)
   }
   useEffect(() => {
     let live = true
     function sync() {
+      const requested = version.current
       api<NoteItem[]>('notes')
         .then((rows) => {
           if (!live) return
+          if (requested !== version.current) {
+            sync()
+            return
+          }
           set([
             ...Array.from(drafts.values(), (d) => d.value),
             ...rows.filter((n) => !drafts.has(n.id)),
@@ -65,6 +74,7 @@ export default function Notes() {
     }
     function event(e: Event) {
       const data = (e as CustomEvent<Update>).detail
+      version.current++
       if (data.type === 'note' && !drafts.has(data.note.id)) merge(data.note)
       if (data.type === 'delete' && !drafts.has(data.id))
         set((old) => old.filter((n) => n.id !== data.id))
@@ -72,6 +82,7 @@ export default function Notes() {
     const flush = () =>
       drafts.forEach((d) => {
         clearTimeout(d.timer)
+        d.timer = undefined
         void save(d)
       })
     const warn = (e: BeforeUnloadEvent) => {
@@ -100,7 +111,7 @@ export default function Notes() {
       choose(n.id)
       toggle(false)
       search('')
-      view('split')
+      view('edit')
     } catch (e) {
       alert((e as Error).message)
     }
@@ -161,12 +172,13 @@ export default function Notes() {
           </button>
         ) : (
           <>
-            <div className="tools">
-              <button className="return" title="列表" onClick={() => toggle(true)}>
-                <List />
+            <div className="tools overflow-auto">
+              <button className="return" title="返回列表" onClick={() => toggle(true)}>
+                <ChevronLeft />
+                返回列表
               </button>
-              <small className="flex-1 text-zinc-500">
-                {pending ? (pending.error ? '保存失败' : '保存中…') : '已保存'}
+              <small role="status" className="flex-1 text-zinc-500 whitespace-nowrap">
+                {pending ? (pending.error ? '保存失败' : '保存中...') : '已保存'}
               </small>
               {(
                 [
@@ -177,6 +189,7 @@ export default function Notes() {
               ).map(([key, name, Icon]) => (
                 <button
                   title={name}
+                  aria-pressed={mode === key}
                   className={mode === key ? 'text-amber-500' : ''}
                   key={key}
                   onClick={() => view(key)}

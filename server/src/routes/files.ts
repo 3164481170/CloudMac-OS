@@ -1,4 +1,6 @@
 import type { FastifyInstance } from 'fastify'
+import { ZipFile } from 'yazl'
+import { Readable } from 'node:stream'
 import multipart from '@fastify/multipart'
 import {
   constants as C,
@@ -91,35 +93,84 @@ function remove(file: string) {
   }
   rmdirSync(file)
 }
+function list(parts: string[]) {
+  return inside(parts, (dir) => {
+    const items: FileItem[] = []
+    for (const entry of readdirSync(dir)) {
+      if (entry.startsWith(temporary) || !name.safeParse(entry).success) continue
+      try {
+        const s = stat(dir + '/' + entry)
+        items.push({
+          name: entry,
+          path: child(parts, entry),
+          type: s.isDirectory() ? 'directory' : 'file',
+          size: s.size,
+          modifiedAt: s.mtimeMs,
+        })
+      } catch (e) {
+        if (
+          (e as NodeJS.ErrnoException).code !== 'ENOENT' &&
+          (e as { statusCode?: number }).statusCode !== 403
+        )
+          throw e
+      }
+    }
+    return items.sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name))
+  })
+}
+function openRegular(file: string) {
+  const fd = openSync(file, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK)
+  const s = fstatSync(fd)
+  if (!s.isFile() || s.nlink !== 1) {
+    closeSync(fd)
+    deny()
+  }
+
+  return fd
+}
+// Each ZIP entry is opened lazily through the same descriptor-based sandbox as downloads.
+function archive(parts: string[]) {
+  const zip = new ZipFile()
+  const output = zip.outputStream as Readable
+  zip.on('error', (error) => output.destroy(error))
+  let current: Readable | undefined
+  output.on('close', () => current?.destroy())
+  function add(folder: string[], prefix: string) {
+    zip.addEmptyDirectory(prefix)
+    for (const entry of list(folder)) {
+      const key = prefix + '/' + entry.name
+      const path = [...folder, entry.name]
+      if (entry.type === 'directory') add(path, key)
+      else
+        zip.addReadStreamLazy(key, { mtime: new Date(entry.modifiedAt) }, (cb) => {
+          if (output.destroyed) return
+          try {
+            current = target(path, (file) => createReadStream('', { fd: openRegular(file) }))
+            current.on('error', (error) => output.destroy(error))
+            cb(null, current)
+          } catch (error) {
+            output.destroy(error as Error)
+          }
+        })
+    }
+  }
+  add(parts, parts.at(-1)!)
+  zip.end()
+  return output
+}
 export async function files(api: FastifyInstance) {
-  const limit = 500 * 1024 * 1024
+  const maxMB = z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(1048576)
+    .parse(process.env.MAX_UPLOAD_MB ?? 500)
+  const limit = maxMB * 1024 * 1024
   // Busboy marks an exact-limit stream truncated. Accept the boundary, reject the next byte.
   await api.register(multipart, { limits: { files: 1, fileSize: limit + 1, fields: 4 } })
   api.get('/api/files/list', async (req) => {
     const parts = z.object({ path: path.default([]) }).parse(req.query).path
-    return inside(parts, (dir) => {
-      const items: FileItem[] = []
-      for (const entry of readdirSync(dir)) {
-        if (entry.startsWith(temporary) || !name.safeParse(entry).success) continue
-        try {
-          const s = stat(dir + '/' + entry)
-          items.push({
-            name: entry,
-            path: child(parts, entry),
-            type: s.isDirectory() ? 'directory' : 'file',
-            size: s.size,
-            modifiedAt: s.mtimeMs,
-          })
-        } catch (e) {
-          if (
-            (e as NodeJS.ErrnoException).code !== 'ENOENT' &&
-            (e as { statusCode?: number }).statusCode !== 403
-          )
-            throw e
-        }
-      }
-      return items.sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name))
-    })
+    return list(parts)
   })
   api.post('/api/files/mkdir', async (req) => {
     const q = z.object({ path: path.default([]), name: name.optional() }).parse(req.body)
@@ -145,7 +196,7 @@ export async function files(api: FastifyInstance) {
         const out = createWriteStream('', { fd })
         await pipeline(part.file, out)
         if (part.file.truncated || out.bytesWritten > limit)
-          return res.code(413).send({ error: '文件超过 500 MiB' })
+          return res.code(413).send({ error: '文件超过 ' + maxMB + ' MiB' })
       }
       if (!created || !filename) return res.code(400).send({ error: '请选择文件' })
       const parts = sandbox(child(path.parse(parent ?? ''), filename))
@@ -161,13 +212,20 @@ export async function files(api: FastifyInstance) {
       .object({ path, preview: z.enum(['1', 'true', '0', 'false']).optional() })
       .parse(req.query)
     return target(q.path, (file, base) => {
-      if (!stat(file).isFile()) deny()
-      const fd = openSync(file, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK)
-      const s = fstatSync(fd)
-      if (!s.isFile() || s.nlink !== 1) {
-        closeSync(fd)
-        deny()
+      if (stat(file).isDirectory()) {
+        const stream = archive(q.path)
+        res
+          .type('application/zip')
+          .header(
+            'Content-Disposition',
+            "attachment; filename*=UTF-8''" +
+              encodeURIComponent(base).replaceAll("'", '%27') +
+              '.zip',
+          )
+        return res.send(stream)
       }
+      const fd = openRegular(file)
+      const s = fstatSync(fd)
       const type = mime.getType(base) || 'application/octet-stream'
       const inline =
         (q.preview === '1' || q.preview === 'true') &&
