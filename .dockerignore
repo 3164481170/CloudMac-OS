@@ -1,0 +1,10 @@
+**
+!package*.json
+!tsconfig*.json
+!client
+!server
+!shared
+**/node_modules
+**/dist
+shared/downloads
+**/.env*

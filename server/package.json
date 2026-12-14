@@ -1,0 +1,35 @@
+{
+  "name": "@cloudmac/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc",
+    "check": "tsc --noEmit",
+    "test": "node test.mjs"
+  },
+  "dependencies": {
+    "@cloudmac/shared": "*",
+    "@fastify/cookie": "^11",
+    "@fastify/jwt": "^10",
+    "@fastify/multipart": "^10",
+    "@fastify/rate-limit": "^10",
+    "@fastify/static": "^11.0.0",
+    "@fastify/websocket": "^11",
+    "bcryptjs": "^3",
+    "better-sqlite3": "^12",
+    "dotenv": "^17",
+    "drizzle-orm": "^0.45",
+    "fastify": "^5",
+    "mime": "^4.1.2",
+    "node-pty": "^1.1",
+    "ws": "^8.23.2",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7",
+    "@types/ws": "^8",
+    "tsx": "^4"
+  }
+}

@@ -1,0 +1,401 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+body {
+  font:
+    14px -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  overflow: hidden;
+}
+.os {
+  height: 100dvh;
+  background: center/cover;
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+  user-select: none;
+}
+.os:before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(#08132b40, transparent 50%, #030d225c);
+}
+.bar {
+  height: 36px;
+  padding: 0 20px;
+  font-size: 14px;
+  text-shadow: 0 1px 5px #0005;
+}
+.lock {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(46px, 12dvh, 145px) 0 7dvh;
+  overflow: auto;
+}
+.clock {
+  text-shadow: 0 3px 28px #16204140;
+}
+.digits {
+  font-size: clamp(92px, 12vw, 156px);
+  line-height: 1.06;
+  font-weight: 550;
+  letter-spacing: -0.065em;
+  padding-right: 0.065em;
+}
+.login {
+  width: 260px;
+  max-width: 92vw;
+}
+.avatar {
+  width: 86px;
+  height: 86px;
+  border-radius: 100%;
+  object-fit: cover;
+  margin: 0 auto 11px;
+  border: 2px solid #fff9;
+  box-shadow: 0 6px 26px #0004;
+}
+.login label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #ebf4ff33;
+  border: 1px solid #ffffff38;
+  backdrop-filter: blur(24px);
+  border-radius: 25px;
+  margin-top: 10px;
+  height: 43px;
+  padding: 0 7px 0 16px;
+  box-shadow: 0 3px 16px #0001;
+}
+.login label:focus-within {
+  border-color: #fffd;
+}
+.login input {
+  flex: 1;
+  width: 0;
+  outline: none;
+  background: transparent;
+  color: white;
+  font-size: 15px;
+}
+.login input::placeholder {
+  color: #fffc;
+}
+.submit {
+  background: #fffe;
+  color: #394457;
+  border-radius: 50%;
+  padding: 5px;
+}
+.grid-launch {
+  position: absolute;
+  top: 80px;
+  left: 0;
+  right: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 24px 0;
+  padding: 0 4%;
+  color: white;
+  text-shadow: 0 1px 5px #0009;
+  font-size: 13px;
+}
+.grid-launch button {
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+}
+.shortcuts {
+  left: auto;
+  right: 25px;
+  grid-template-columns: auto;
+  padding: 0;
+  top: 54px;
+}
+.app-icon {
+  display: grid;
+  place-items: center;
+  color: white;
+  height: 58px;
+  aspect-ratio: 1;
+  border-radius: 24%;
+  box-shadow:
+    0 4px 10px #0003,
+    inset 0 1px 2px #ffffffab;
+}
+.dock {
+  position: absolute;
+  z-index: 10000;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  background: #ffffff38;
+  box-shadow: 0 6px 24px #0002;
+  border: 1px solid #fff5;
+  padding: 9px 12px 14px;
+  border-radius: 25px;
+  gap: 12px;
+  color: white;
+}
+.dock button {
+  position: relative;
+}
+.dock i {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  background: white;
+  bottom: -10px;
+  left: 46%;
+  border-radius: 50%;
+}
+.tasks-btn {
+  border-left: 1px solid #fff7;
+  padding: 10px 6px 10px 14px;
+}
+.panel {
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow:
+    0 18px 58px #0005,
+    0 0 0 1px #0002;
+}
+.drag {
+  height: 40px;
+  padding: 0 10px;
+  touch-action: none;
+}
+.drag button {
+  padding: 6px;
+  display: flex;
+  align-items: center;
+}
+.lights button {
+  width: 13px;
+  height: 13px;
+  background: #ff5f57;
+  border-radius: 50%;
+  margin: 4px;
+  padding: 1px;
+  color: #0008;
+}
+.lights button:nth-child(2) {
+  background: #ffbd2e;
+}
+.lights button:last-child {
+  background: #28c840;
+}
+.lights svg {
+  width: 11px;
+  height: 11px;
+  opacity: 0;
+}
+.lights:hover svg {
+  opacity: 1;
+}
+.overlay {
+  position: absolute;
+  inset: 0;
+  background: #0005;
+  z-index: 10001;
+  display: grid;
+  place-items: center;
+}
+.tasks {
+  background: #17223599;
+  color: white;
+  border: 1px solid #fff4;
+  width: min(340px, 90vw);
+  max-height: 70dvh;
+  overflow: auto;
+  padding: 20px;
+  border-radius: 20px;
+}
+.tasks .app-icon {
+  height: 38px;
+}
+@media (max-width: 1023px) {
+  .bar {
+    height: 44px;
+    padding: 0 14px;
+  }
+  .bar button,
+  .drag button,
+  .tasks button {
+    min-height: 42px;
+    min-width: 40px;
+    justify-content: center;
+  }
+  .drag {
+    height: 46px;
+  }
+  .panel {
+    border-radius: 0;
+  }
+  .app-icon {
+    height: min(16vw, 72px);
+  }
+  .login input {
+    font-size: 16px;
+  }
+}
+@media (max-width: 767px) {
+  .dock {
+    gap: 2.7vw;
+    padding-inline: 3vw;
+  }
+  .dock .app-icon {
+    height: min(15vw, 62px);
+  }
+  .tasks-btn {
+    padding-inline: 3vw 1vw;
+  }
+  .digits {
+    font-size: 26vw;
+  }
+}
+@media (max-height: 600px) {
+  .lock {
+    padding: 44px 0 0;
+  }
+  .avatar {
+    display: none;
+  }
+  .digits {
+    font-size: 64px;
+  }
+  .clock {
+    margin-bottom: 12px;
+  }
+}
+.app-layout {
+  height: 100%;
+  display: flex;
+  container-type: inline-size;
+  position: relative;
+}
+.app-layout aside {
+  width: 195px;
+  background: #80809012;
+  padding: 15px 10px;
+  overflow: auto;
+}
+.app-layout aside > strong {
+  display: block;
+  opacity: 0.55;
+  font-size: 12px;
+  margin: 4px 10px 12px;
+}
+.app-layout aside > button,
+.tools button,
+.tools a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  padding: 10px;
+  border-radius: 8px;
+}
+.app-layout aside > button {
+  width: 100%;
+}
+.app-layout svg {
+  flex-shrink: 0;
+}
+.tools svg,
+aside svg {
+  width: 19px;
+  height: 19px;
+}
+.tools {
+  display: flex;
+  align-items: center;
+  padding: 5px 8px;
+  border-bottom: 1px solid #8882;
+  flex-shrink: 0;
+}
+.tools button:hover,
+aside button:hover,
+.tools a:hover,
+.drag button:not(.lights button):hover {
+  background-color: #8882;
+}
+.tools button:disabled {
+  opacity: 0.35;
+}
+.markdown {
+  user-select: text;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.markdown h1,
+.markdown h2,
+.markdown h3 {
+  font-weight: bold;
+  font-size: 1.5em;
+}
+.markdown pre,
+.markdown code,
+.markdown blockquote {
+  background: #8882;
+  padding: 4px;
+  white-space: pre-wrap;
+}
+.markdown ul,
+.markdown ol {
+  list-style: revert;
+  padding-left: 24px;
+}
+.markdown a {
+  color: #2686ff;
+  text-decoration: underline;
+}
+.notes aside {
+  width: 225px;
+  padding-top: 0;
+}
+.notes .return {
+  display: none;
+}
+@container (max-width:640px) {
+  .finder aside,
+  .notes.editing aside,
+  .notes.listing section {
+    display: none;
+  }
+  .notes aside {
+    width: 100%;
+  }
+  .notes .return {
+    display: flex;
+  }
+  .notes section > div:last-child {
+    flex-direction: column;
+  }
+  .notes textarea {
+    min-height: 0;
+  }
+}
+@media (max-width: 1023px) {
+  .tools button,
+  .tools a {
+    min-width: 42px;
+    min-height: 44px;
+    justify-content: center;
+  }
+  input,
+  textarea {
+    font-size: 16px;
+  }
+}

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+data/
+workspace/
+shared/downloads/
+.cache/
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite*
+library-files/
+scratch/

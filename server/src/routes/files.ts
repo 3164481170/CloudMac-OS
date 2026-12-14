@@ -1,0 +1,209 @@
+import type { FastifyInstance } from 'fastify'
+import multipart from '@fastify/multipart'
+import {
+  constants as C,
+  openSync,
+  closeSync,
+  fstatSync,
+  lstatSync,
+  readdirSync,
+  renameSync,
+  mkdirSync,
+  rmdirSync,
+  unlinkSync,
+  createReadStream,
+  createWriteStream,
+  linkSync,
+} from 'node:fs'
+import { pipeline } from 'node:stream/promises'
+import { z } from 'zod'
+import { workspace } from '../db/index.js'
+import { resolve, sep } from 'node:path'
+import mime from 'mime'
+import type { FileItem } from '@cloudmac/shared'
+const temporary = '.cloudmac-upload-'
+const name = z
+  .string()
+  .min(1)
+  .max(255)
+  .regex(/^[^/\\\x00-\x1f]+$/)
+  .refine((s) => s !== '.' && s !== '..')
+// A single leading slash denotes the virtual root. Never normalize away traversal.
+export function sandbox(input: string) {
+  const relative = input.replace(/^\//, '').replace(/\/$/, '')
+  if (input.startsWith('//') || relative.includes('\\') || /^[a-z]:/i.test(relative)) deny()
+  const parts = relative ? relative.split('/') : []
+  for (const part of parts) {
+    name.parse(part)
+    if (part.startsWith(temporary)) deny()
+  }
+  const target = resolve(workspace, relative)
+  if (target !== workspace && !target.startsWith(workspace + sep)) deny()
+  return parts
+}
+const path = z.string().max(4096).transform(sandbox)
+const flags = C.O_DIRECTORY | C.O_NOFOLLOW
+const root = openSync(workspace, flags)
+const pinned = (fd: number) => '/proc/self/fd/' + fd
+function deny(): never {
+  throw Object.assign(Error(), { statusCode: 403 })
+}
+// Walk one component per open. Pin each parent until the next descriptor is acquired.
+function inside<T>(parts: string[], run: (dir: string) => T) {
+  let fd = root
+  try {
+    for (const part of parts) {
+      const next = openSync(pinned(fd) + '/' + part, flags)
+      if (fd !== root) closeSync(fd)
+      fd = next
+    }
+    return run(pinned(fd))
+  } finally {
+    if (fd !== root) closeSync(fd)
+  }
+}
+function stat(file: string) {
+  const info = lstatSync(file)
+  if (!info.isDirectory() && (!info.isFile() || info.nlink !== 1)) deny()
+  return info
+}
+// Mutating operations must never target the workspace itself.
+function target<T>(parts: string[], run: (file: string, base: string) => T) {
+  const base = parts.at(-1)
+  if (!base) deny()
+  return inside(parts.slice(0, -1), (dir) => run(dir + '/' + base, base))
+}
+function child(parent: string[], base: string) {
+  return [...parent, name.parse(base)].join('/')
+}
+function ensureFree(file: string) {
+  if (lstatSync(file, { throwIfNoEntry: false })) throw Object.assign(Error(), { statusCode: 409 })
+}
+// Remove links as directory entries, never traverse their targets.
+function remove(file: string) {
+  if (!lstatSync(file).isDirectory()) return unlinkSync(file)
+  const fd = openSync(file, flags)
+  try {
+    const dir = pinned(fd)
+    for (const entry of readdirSync(dir)) remove(dir + '/' + entry)
+  } finally {
+    closeSync(fd)
+  }
+  rmdirSync(file)
+}
+export async function files(api: FastifyInstance) {
+  const limit = 500 * 1024 * 1024
+  // Busboy marks an exact-limit stream truncated. Accept the boundary, reject the next byte.
+  await api.register(multipart, { limits: { files: 1, fileSize: limit + 1, fields: 4 } })
+  api.get('/api/files/list', async (req) => {
+    const parts = z.object({ path: path.default([]) }).parse(req.query).path
+    return inside(parts, (dir) => {
+      const items: FileItem[] = []
+      for (const entry of readdirSync(dir)) {
+        if (entry.startsWith(temporary) || !name.safeParse(entry).success) continue
+        try {
+          const s = stat(dir + '/' + entry)
+          items.push({
+            name: entry,
+            path: child(parts, entry),
+            type: s.isDirectory() ? 'directory' : 'file',
+            size: s.size,
+            modifiedAt: s.mtimeMs,
+          })
+        } catch (e) {
+          if (
+            (e as NodeJS.ErrnoException).code !== 'ENOENT' &&
+            (e as { statusCode?: number }).statusCode !== 403
+          )
+            throw e
+        }
+      }
+      return items.sort((a, b) => a.type.localeCompare(b.type) || a.name.localeCompare(b.name))
+    })
+  })
+  api.post('/api/files/mkdir', async (req) => {
+    const q = z.object({ path: path.default([]), name: name.optional() }).parse(req.body)
+    const parts = q.name ? sandbox(child(q.path, q.name)) : q.path
+    target(parts, (file) => mkdirSync(file))
+    return { path: parts.join('/') }
+  })
+  api.post('/api/files/upload', async (req, res) => {
+    const q = z.object({ path: z.string().optional(), name: name.optional() }).parse(req.query)
+    let parent = q.path,
+      filename = q.name
+    const temp = pinned(root) + '/' + temporary + crypto.randomUUID()
+    let created = false
+    try {
+      for await (const part of req.parts()) {
+        if (part.type === 'field') {
+          if (part.fieldname === 'path') parent = z.string().parse(part.value)
+          continue
+        }
+        filename = name.parse(filename ?? part.filename)
+        const fd = openSync(temp, 'wx', 0o600)
+        created = true
+        const out = createWriteStream('', { fd })
+        await pipeline(part.file, out)
+        if (part.file.truncated || out.bytesWritten > limit)
+          return res.code(413).send({ error: '文件超过 500 MiB' })
+      }
+      if (!created || !filename) return res.code(400).send({ error: '请选择文件' })
+      const parts = sandbox(child(path.parse(parent ?? ''), filename))
+      // link publishes a completed upload without overwriting an existing destination.
+      target(parts, (file) => linkSync(temp, file))
+      return { path: parts.join('/') }
+    } finally {
+      if (created && lstatSync(temp, { throwIfNoEntry: false })) unlinkSync(temp)
+    }
+  })
+  api.get('/api/files/download', async (req, res) => {
+    const q = z
+      .object({ path, preview: z.enum(['1', 'true', '0', 'false']).optional() })
+      .parse(req.query)
+    return target(q.path, (file, base) => {
+      if (!stat(file).isFile()) deny()
+      const fd = openSync(file, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK)
+      const s = fstatSync(fd)
+      if (!s.isFile() || s.nlink !== 1) {
+        closeSync(fd)
+        deny()
+      }
+      const type = mime.getType(base) || 'application/octet-stream'
+      const inline =
+        (q.preview === '1' || q.preview === 'true') &&
+        /^(image\/(png|jpeg|webp|gif|avif)|text\/(plain|markdown)|audio\/.*|video\/.*|application\/pdf)$/.test(
+          type,
+        )
+      res
+        .type(type)
+        .header('Content-Length', s.size)
+        .header('Content-Security-Policy', "sandbox; default-src 'none'")
+        .header(
+          'Content-Disposition',
+          (inline ? 'inline' : 'attachment') +
+            "; filename*=UTF-8''" +
+            encodeURIComponent(base).replaceAll("'", '%27'),
+        )
+      return res.send(createReadStream('', { fd }))
+    })
+  })
+  api.patch('/api/files/rename', async (req) => {
+    const q = z.object({ oldPath: path, newPath: path }).parse(req.body)
+    target(q.oldPath, (file) => {
+      stat(file)
+      target(q.newPath, (dest) => {
+        ensureFree(dest)
+        renameSync(file, dest)
+      })
+    })
+    return { path: q.newPath.join('/') }
+  })
+  api.delete('/api/files', async (req) => {
+    const parts = z.object({ path }).parse(req.body ?? req.query).path
+    target(parts, (file) => {
+      stat(file)
+      remove(file)
+    })
+    return { path: parts.join('/') }
+  })
+}

@@ -1,0 +1,22 @@
+{
+  "name": "cloudmac",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "concurrently -k 'npm run dev -w server' 'npm run dev -w client'",
+    "check": "npm run check --workspaces",
+    "build": "npm run build --workspaces",
+    "start": "npm start -w server",
+    "test": "npm run build -w server && npm test -w server"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "concurrently": "^9",
+    "prettier": "^3",
+    "typescript": "^5.9.3"
+  }
+}

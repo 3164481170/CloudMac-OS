@@ -1,0 +1,10 @@
+{
+  "name": "@cloudmac/shared",
+  "private": true,
+  "version": "1.0.0",
+  "types": "src/index.ts",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "build": "tsc"
+  }
+}
