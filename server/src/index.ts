@@ -1,3 +1,4 @@
+import { aiStudio } from './routes/ai-studio.js'
 import { project } from './db/index.js'
 import Fastify from 'fastify'
 import websocket from '@fastify/websocket'
@@ -57,6 +58,7 @@ await app.register(async (api) => {
     return { success: true, data: payload }
   })
   await auth(api)
+  aiStudio(api)
   await files(api)
   noteRoutes(api)
   settingsRoutes(api)

@@ -10,7 +10,7 @@ export function Dock({ mode, onTasks }: { mode: DeviceMode; onTasks: () => void 
   const phone = mode === 'phone'
   const pinned = apps.filter((app) => app.pinToDock)
   const items = phone
-    ? pinned.slice(0, 4)
+    ? pinned
     : apps.filter((a) => a.pinToDock || windows.some((w) => w.appId === a.id))
   return (
     <nav className="dock flex items-center backdrop-blur-2xl" aria-label="Dock">

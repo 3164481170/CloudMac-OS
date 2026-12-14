@@ -8,17 +8,21 @@ import type { WebSocket } from 'ws'
 import { admin, preferences, secret, workspace, username } from '../db/index.js'
 
 const secure = process.env.COOKIE_SECURE === 'true'
-const sessions = new Map<string, Set<WebSocket>>()
+const sessions = new Map<string, { lifetime: AbortController; sockets: Set<WebSocket> }>()
 function revoke(id: string) {
-  const sockets = sessions.get(id)
+  const session = sessions.get(id)
   sessions.delete(id)
-  sockets?.forEach((socket) => socket.terminate())
+  session?.lifetime.abort()
+  session?.sockets.forEach((socket) => socket.terminate())
 }
 function sessionId(req: FastifyRequest) {
   return (req.user as { sid: string }).sid
 }
+export function sessionSignal(req: FastifyRequest) {
+  return sessions.get(sessionId(req))?.lifetime.signal ?? AbortSignal.abort()
+}
 export function attach(req: FastifyRequest, socket: WebSocket) {
-  const group = sessions.get(sessionId(req))
+  const group = sessions.get(sessionId(req))?.sockets
   if (!group) {
     socket.terminate()
     return false
@@ -63,7 +67,7 @@ export async function auth(api: FastifyInstance) {
       if (!(await bcrypt.compare(input.password, admin().password)) || input.username !== username)
         return res.code(401).send({ error: '账号或密码错误' })
       const sid = crypto.randomUUID()
-      sessions.set(sid, new Set())
+      sessions.set(sid, { sockets: new Set(), lifetime: new AbortController() })
       setTimeout(() => revoke(sid), 43200000).unref()
       res.setCookie('session', api.jwt.sign({ sid }, { expiresIn: '12h' }), {
         httpOnly: true,

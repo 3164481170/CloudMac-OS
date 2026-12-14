@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "check": "tsc --noEmit",
-    "test:shell": "node test-shell.mjs"
+    "test:shell": "node test-shell.mjs",
+    "test:ai": "node test-ai.mjs"
   },
   "dependencies": {
     "@cloudmac/shared": "*",

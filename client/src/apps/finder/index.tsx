@@ -36,8 +36,8 @@ function size(n: number) {
   return (n / 1048576).toFixed(1) + ' MB'
 }
 type Menu = { x: number; y: number; item: FileItem }
-export default function Finder() {
-  const [path, go] = useState(''),
+export default function Finder({ revealPath }: { revealPath?: string }) {
+  const [path, go] = useState(revealPath?.split('/').slice(0, -1).join('/') ?? ''),
     [entries, set] = useState<FileItem[]>([]),
     [dirs, sidebar] = useState<FileItem[]>([])
   const [grid, view] = useState(false),
@@ -50,6 +50,10 @@ export default function Finder() {
   const root = useRef<HTMLElement>(null),
     picker = useRef<HTMLInputElement>(null),
     crumbs = useRef<HTMLDivElement>(null)
+  const selected = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!busy) selected.current?.scrollIntoView({ block: 'nearest' })
+  }, [busy])
   const parts = path ? path.split('/') : []
   const reload = () => refresh((n) => n + 1)
   useEffect(() => {
@@ -243,7 +247,12 @@ export default function Finder() {
           ) : (
             <div className={grid ? 'files-grid' : 'files-list'}>
               {entries.map((item) => (
-                <div className="file-row" key={item.path} onContextMenu={(e) => context(e, item)}>
+                <div
+                  className={'file-row ' + (item.path === revealPath ? 'bg-blue-500/20' : '')}
+                  ref={item.path === revealPath ? selected : undefined}
+                  key={item.path}
+                  onContextMenu={(e) => context(e, item)}
+                >
                   <button className="file-open" title={item.name} onClick={() => open(item)}>
                     {glyph(item)}
                     <span className="truncate max-w-full">{item.name}</span>

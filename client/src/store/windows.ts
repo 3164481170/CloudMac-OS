@@ -8,6 +8,7 @@ interface Bounds {
 export interface AppWindow extends Bounds {
   id: number
   appId: string
+  revealPath?: string
   title: string
   zIndex: number
   isMinimized: boolean
@@ -17,7 +18,7 @@ interface WindowState {
   windows: AppWindow[]
   home: boolean
   showHome: () => void
-  openApp: (appId: string, newInstance?: boolean) => void
+  openApp: (appId: string, newInstance?: boolean, revealPath?: string) => void
   closeWindow: (id: number) => void
   focusWindow: (id: number) => void
   toggleMinimize: (id: number) => void
@@ -45,7 +46,7 @@ export const useWindowStore = create<WindowState>((set, get) => {
     home: false,
     reset: () => set({ windows: [], home: false }),
     showHome: () => set({ home: true }),
-    openApp(appId, newInstance = false) {
+    openApp(appId, newInstance = false, revealPath) {
       const { windows, focusWindow } = get()
       const app = appById(appId)
       const existing =
@@ -61,6 +62,7 @@ export const useWindowStore = create<WindowState>((set, get) => {
       const win = {
         id: ++serial,
         appId,
+        revealPath,
         title: app.name,
         zIndex: windows.length + 1,
         isMinimized: false,

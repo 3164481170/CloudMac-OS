@@ -1,12 +1,19 @@
 import { lazy, type ComponentType } from 'react'
-import { Folder, NotebookPen, SquareTerminal, Settings, type LucideIcon } from 'lucide-react'
+import {
+  Folder,
+  NotebookPen,
+  SquareTerminal,
+  Sparkles,
+  Settings,
+  type LucideIcon,
+} from 'lucide-react'
 export type Size = { width: number; height: number }
 export interface AppDefinition {
   id: string
   name: string
   icon: LucideIcon
   color?: string
-  component: ComponentType
+  component: ComponentType<{ revealPath?: string }>
   defaultSize: Size
   minSize: Size
   pinToDock: boolean
@@ -45,6 +52,17 @@ export const apps: AppDefinition[] = [
     minSize: { width: 320, height: 240 },
     pinToDock: true,
     allowMultiple: true,
+  },
+  {
+    id: 'ai-studio',
+    name: 'AI 工作台',
+    icon: Sparkles,
+    color: 'linear-gradient(145deg,#8fcaff,#6356ed 58%,#4433af)',
+    component: lazy(() => import('../apps/ai-studio')),
+    defaultSize: { width: 930, height: 660 },
+    minSize: { width: 360, height: 380 },
+    pinToDock: true,
+    allowMultiple: false,
   },
   {
     id: 'settings',

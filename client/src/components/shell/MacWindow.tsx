@@ -113,7 +113,7 @@ export function MacWindow({ win, mode, area, active, onTasks }: Props) {
         </div>
         <div className="flex-1 min-h-0 overflow-hidden">
           <Suspense fallback={<p className="p-5">正在载入…</p>}>
-            <app.component />
+            <app.component revealPath={win.revealPath} />
           </Suspense>
         </div>
         {phone && (

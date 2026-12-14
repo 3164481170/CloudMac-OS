@@ -87,7 +87,7 @@ try {
   await click('.submit')
   await page.waitForSelector('.desktop .dock')
   await shot('Desktop')
-  for (const title of ['访达', '备忘录', '终端', '系统设置']) {
+  for (const title of ['访达', '备忘录', '终端', 'AI 工作台', '系统设置']) {
     await click('nav [title="' + title + '"]')
     assert.equal(await focused.getAttribute('aria-label'), title)
     await focused.locator('main').waitFor()
@@ -131,7 +131,7 @@ try {
     assert.equal(await page.locator('.bar').count(), 0)
   }
   await page.tap('[aria-label=主屏幕]:visible')
-  assert.equal(await page.locator('.phone .dock button').count(), 4)
+  assert.equal(await page.locator('.phone .dock button').count(), 5)
   await shot('Home')
   await page.getByRole('button', { name: '备忘录', exact: true }).first().tap()
   await box()

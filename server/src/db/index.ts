@@ -17,7 +17,7 @@ function directory(value: string) {
   return realpathSync(path)
 }
 export const workspace = directory(env.WORKSPACE_DIR || 'workspace')
-const data = directory(env.DATA_DIR || 'data')
+export const data = directory(env.DATA_DIR || 'data')
 if (workspace === '/' || (data + '/').startsWith(workspace + '/'))
   throw Error('Separate DATA_DIR from workspace')
 export const secret = env.JWT_SECRET
