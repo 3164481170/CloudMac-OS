@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import Markdown from 'react-markdown'
 import type { FileItem } from '@cloudmac/shared'
-import { api } from '../store/system'
+import { api, request } from '../api'
 const label = (size: number) =>
   size >= 1048576
     ? (size / 1048576).toFixed(1) + ' MB'
@@ -77,7 +77,7 @@ export default function Finder() {
       return
     let live = true,
       url = ''
-    fetch(download(item.name))
+    request(download(item.name))
       .then(async (r) => {
         if (!r.ok) throw Error('无法打开文件')
         const data = img ? await r.blob() : await r.text()

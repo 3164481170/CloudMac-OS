@@ -3,7 +3,7 @@ import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import type { TerminalServerMessage } from '@cloudmac/shared'
-import { send, socket } from '../store/system'
+import { send, socket } from '../api'
 const keys: Record<string, string> = {
   Esc: '\x1b',
   Tab: '\t',

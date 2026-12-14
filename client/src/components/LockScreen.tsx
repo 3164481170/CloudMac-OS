@@ -1,39 +1,37 @@
 import { useState } from 'react'
 import { ArrowRight, UserRound, KeyRound, LoaderCircle, Eye, EyeOff } from 'lucide-react'
-import { motion } from 'framer-motion'
-import { api, useSystem } from '../store/system'
-import type { Session } from '@cloudmac/shared'
-export const time = (d: Date) =>
-  d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false })
-export const date = (d: Date) =>
-  d.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
-export function Lock({ now }: { now: Date }) {
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
+import { motion, useAnimationControls } from 'framer-motion'
+import { useAuthStore } from '../store/auth'
+import { Clock } from './Clock'
+export function LockScreen() {
+  const { login, isLoading: busy } = useAuthStore()
+  const controls = useAnimationControls()
+  const [error, setError] = useState(''),
     [show, toggle] = useState(false)
   return (
-    <motion.main
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      className="lock text-white text-center"
-    >
-      <div className="clock">
-        <div className="text-xl sm:text-2xl font-medium tracking-wide">{date(now)}</div>
-        <div className="digits">{time(now)}</div>
+    <main className="lock text-white text-center">
+      <div className="absolute inset-0 backdrop-blur-2xl opacity-50 -z-10" />
+      <div className="lock-brand">
+        <img src="/cloud.svg" alt="" width="27" />
+        CloudMac OS
       </div>
-      <form
+      <Clock large />
+      <motion.form
+        animate={controls}
         className="login"
         onSubmit={async (e) => {
           e.preventDefault()
-          const body = Object.fromEntries(new FormData(e.currentTarget))
-          setBusy(true)
+          if (busy) return
+          const fields = new FormData(e.currentTarget)
           setError('')
           try {
-            useSystem.getState().login(await api<Session>('auth/login', body))
-          } catch (e) {
-            setError((e as Error).message)
-          } finally {
-            setBusy(false)
+            await login(String(fields.get('username')), String(fields.get('password')))
+          } catch (error) {
+            setError(
+              error instanceof TypeError ? '无法连接服务器，请稍后再试' : (error as Error).message,
+            )
+            void controls.start({ x: [0, -9, 8, -5, 4, 0], transition: { duration: 0.32 } })
+            navigator.vibrate?.(40)
           }
         }}
       >
@@ -42,10 +40,12 @@ export function Lock({ now }: { now: Date }) {
         <label>
           <UserRound size={17} />
           <input
-            aria-label="账号"
+            aria-label="用户名"
+            autoCapitalize="none"
+            spellCheck={false}
             name="username"
             autoComplete="username"
-            placeholder="输入账号"
+            placeholder="输入用户名"
             required
           />
         </label>
@@ -66,10 +66,10 @@ export function Lock({ now }: { now: Date }) {
             {busy ? <LoaderCircle size={17} className="animate-spin" /> : <ArrowRight size={18} />}
           </button>
         </label>
-        <div className="h-6 text-sm mt-2" role="alert">
+        <div className="min-h-6 text-sm mt-2" role="alert">
           {error}
         </div>
-      </form>
-    </motion.main>
+      </motion.form>
+    </main>
   )
 }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import { SquarePen, Trash2, List, Eye, Columns2, PenLine } from 'lucide-react'
 import type { NoteItem, Update } from '@cloudmac/shared'
-import { api } from '../store/system'
+import { api } from '../api'
 type Draft = { value: NoteItem; saving: boolean; timer?: number; error?: string }
 export default function Notes() {
   const [notes, set] = useState<NoteItem[]>([]),

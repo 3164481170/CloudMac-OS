@@ -1,5 +1,6 @@
 import { useState, useLayoutEffect } from 'react'
-const measure = () => ({
+export type DeviceMode = 'desktop' | 'tablet' | 'phone'
+const measure = (): { width: number; height: number; mode: DeviceMode } => ({
   width: innerWidth,
   height: window.visualViewport?.height ?? innerHeight,
   mode: innerWidth >= 1024 ? 'desktop' : innerWidth >= 768 ? 'tablet' : 'phone',

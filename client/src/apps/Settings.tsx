@@ -1,16 +1,13 @@
 import { Moon, Sun, Check } from 'lucide-react'
-import { useSystem, api } from '../store/system'
-import type { SystemSettings } from '@cloudmac/shared'
+import { useSystemStore, wallpapers } from '../store/system'
+import { useAuthStore } from '../store/auth'
 export default function Settings() {
-  const { session, setPrefs } = useSystem()
-  const prefs = session!.preferences
-  const save = (patch: Partial<SystemSettings>) =>
-    api<SystemSettings>('settings', { ...prefs, ...patch }, 'PUT')
-      .then(setPrefs)
-      .catch((e) => alert(e.message))
+  const user = useAuthStore((s) => s.user)
+  const prefs = useSystemStore()
+  const { save } = prefs
   return (
     <main className="h-full overflow-auto p-6">
-      <h2 className="text-lg font-bold mb-4">{session!.username} · 外观</h2>
+      <h2 className="text-lg font-bold mb-4">{user?.username} · 外观</h2>
       <div className="flex gap-3">
         {[Sun, Moon].map((Icon, i) => (
           <button
@@ -29,10 +26,10 @@ export default function Settings() {
       </div>
       <h2 className="text-lg font-bold mt-8 mb-4">桌面壁纸</h2>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        {['星夜雪山', '静谧湖畔', '晨曦原野'].map((title, i) => (
+        {wallpapers.map(({ name: title, url }, i) => (
           <button key={i} onClick={() => save({ wallpaper: i })} className="relative">
             <img
-              src={'/' + i + '.jpg'}
+              src={url}
               alt=""
               className={
                 'w-full aspect-[1.45] object-cover rounded-xl mb-2 ' +

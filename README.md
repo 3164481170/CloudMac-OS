@@ -67,6 +67,8 @@ npm run dev
 
 开发时打开 http://localhost:5173 ，Vite 将 /api 和 /ws 转发到本机 3000 端口。开发服务器仅用于本机调试。生产请停止开发服务，执行 `npm run build && npm start`，在 http://127.0.0.1:3000 访问同源生产包。测试在本机 39173 端口运行独立临时数据库和工作区，覆盖匿名拒绝、符号链接、路径穿越、文件操作、笔记版本冲突、PTY 和注销。
 
+前端桌面回归测试需要已安装的 Chromium。执行 `npm run build` 后，从根目录执行 `npm run test:shell -w client`。测试默认使用 /usr/bin/chromium，可通过 CHROMIUM_PATH 指定可执行文件。测试在本机 39174 端口使用临时数据库，覆盖登录失败、窗口管理、响应式断点、触屏任务切换、外观持久化与 401 回锁。
+
 ## HTTPS、手机与 PWA
 
 手机安装需使用受信任的 HTTPS 域名。建议在私有网络内用 Caddy 终止 TLS，将域名指向服务器并配置证书。例如将以下内容放入 Caddyfile，替换示例域名。
@@ -81,11 +83,12 @@ desktop.example.com {
 
 ## 使用和扩展
 
+- 阶段 3 中四个应用先显示响应式占位页。点击“打开”后才加载已有业务组件，终端也在这时建立 PTY。可直接通过顶栏切换主题和三张内置壁纸。
 - 桌面 ≥1024px。标题栏拖动，边缘缩放，红黄绿依次为关闭、最小化、最大化或还原。访达与终端可以用标题栏加号开新窗口。Dock 末尾切换任务。
 - 平板 768–1023px 默认最大化。手机 <768px 主屏网格启动应用，顶部主屏按钮或底部横条返回，右下角切换任务。终端 Ctrl 对下一个按键生效。关闭窗口或网络中断会结束当前 PTY，需要长期任务请自行使用 tmux 等工具。
 - 访达使用 Linux 目录描述符逐级打开目录，拒绝点路径、符号链接、特殊文件和多硬链接文件。每个文件限制 500 MiB，同名上传不覆盖，目录会递归删除全部内容。删除不可撤回。图片预览上限 20 MiB，文本及 Markdown 预览上限 2 MiB，Markdown 不加载外部图片。
 - 备忘录输入停止 400 毫秒后保存，其他在线设备通过 /api/events 收到更新。并发修改出现冲突时先复制草稿再刷新。确认显示已保存再退出。设置支持三张内置高清壁纸与深浅模式。
-- 新应用在 client/src/apps 下默认导出响应式 React 组件，然后在 client/src/registry/apps.ts 添加记录，使用唯一 id、name、Lucide icon、color、lazy 加载的 component、defaultSize、minSize、allowMultiple。容器提供完整可用高度，用容器查询适应大小。窗口管理在 client/src/shell 和 store/system.ts。跨端类型在 shared/src/index.ts。
+- 新应用在 client/src/apps 下默认导出响应式 React 组件，然后在 client/src/registry/apps.ts 添加记录，使用唯一 id、name、Lucide icon、lazy 加载的 component、defaultSize、minSize、allowMultiple 和 pinToDock。可选 color 设置图标底色，placeholder 提供启动前的说明文字，省略后直接打开应用。容器提供完整可用高度，用容器查询适应大小。外壳位于 client/src/components/shell。client/src/store 下的 auth.ts、system.ts 和 windows.ts 分别管理登录、外观和窗口。client/src/api 统一携带 Cookie 和处理 401。跨端类型在 shared/src/index.ts。
 - 服务入口为 server/src/index.ts。数据库初始化位于 server/src/db，业务路由位于 server/src/routes。新路由在 auth(api) 之后注册，共用 requireAuth 钩子。
 
 ## 壁纸
