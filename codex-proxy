@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+# docker exec does not inherit exports made by PID 1. Only trust the fixed local endpoint.
+if [ -z "${CODEX_LOCAL_PROXY+x}" ] && grep -qxF 'CODEX_LOCAL_PROXY=http://127.0.0.1:10809' /etc/environment; then
+    CODEX_LOCAL_PROXY=http://127.0.0.1:10809
+fi
+if [ -n "${CODEX_LOCAL_PROXY:-}" ]; then
+    export HTTP_PROXY="$CODEX_LOCAL_PROXY" HTTPS_PROXY="$CODEX_LOCAL_PROXY"
+    export http_proxy="$CODEX_LOCAL_PROXY" https_proxy="$CODEX_LOCAL_PROXY"
+fi
+exec "$NPM_CONFIG_PREFIX/bin/codex" "$@"

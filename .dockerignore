@@ -8,3 +8,5 @@
 **/dist
 shared/downloads
 **/.env*
+!docker-entrypoint.sh
+!codex-proxy

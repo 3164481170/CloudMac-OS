@@ -33,6 +33,12 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       WORKSPACE_DIR: /data/workspace
       DATA_DIR: /data/db
+      VLESS_ADDRESS: "${VLESS_ADDRESS:-}"
+      VLESS_PORT: "${VLESS_PORT:-}"
+      VLESS_UUID: "${VLESS_UUID:-}"
+      VLESS_SNI: "${VLESS_SNI:-}"
+      VLESS_PBK: "${VLESS_PBK:-}"
+      VLESS_SID: "${VLESS_SID:-}"
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-500}
     volumes:
       - ./workspace:/data/workspace

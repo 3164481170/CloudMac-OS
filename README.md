@@ -131,22 +131,53 @@ server {
 
 运行 `nginx -t` 检查配置再重载服务。iOS Safari 通过分享菜单选择“添加到主屏幕”，Android Chrome 选择“安装应用”。清单使用 standalone，应用依赖在线服务。
 
-## 在网页终端使用 Codex CLI
+## 国内服务器配置 Codex 局部代理与首次登录授权说明
 
-打开终端后可执行以下命令。镜像中 NPM_CONFIG_PREFIX 指向 /root/.npm-global，其 bin 目录已加入 PATH，CODEX_HOME 指向 /root/.codex。请直接使用当前用户安装。
+Docker 镜像已预装 Codex CLI 和 Xray-core，支持 amd64 和 arm64。无需手动安装。构建时需要访问 GitHub Releases 和 npm，运行时的代理不会加速构建。原生部署不执行容器启动脚本。
+
+### 可选的 VLESS + REALITY 代理
+
+仅在服务器本地的 `.env` 填写以下六项，执行 `chmod 600 .env` 保护配置。不要把实际值写进 Compose 文件、镜像、示例或 Git。节点需支持 TCP、REALITY 和 `xtls-rprx-vision`。
+
+| 变量 | 对应节点参数 |
+|---|---|
+| VLESS_ADDRESS | 节点域名或 IP，不含协议和端口 |
+| VLESS_PORT | 端口号，范围 1–65535 |
+| VLESS_UUID | 用户 UUID |
+| VLESS_SNI | REALITY 的 serverName |
+| VLESS_PBK | REALITY 公钥，使用节点提供的 pbk |
+| VLESS_SID | shortId，保留前导零 |
+
+首次部署执行 `docker compose up -d --build`。以后只修改环境变量时执行 `docker compose up -d --force-recreate cloudmac`，仅重启旧容器不会重新读取 `.env`。
+
+- 任一项留空时不启动 Xray，清除上次生成的配置，Codex 默认直连。填写不完整时会输出警告。六项齐全但端口无效或 Xray 启动失败时，容器启动报错。查看容器内的 `/tmp/xray.log` 排查，日志可能含连接信息，请勿公开。
+- 启用后，入口脚本生成 `/root/.codex/proxy/config.json`（权限 600）。此文件会随命名卷持久化，备份时按密钥文件保护。Xray 的 HTTP 端口只监听容器内的 `127.0.0.1:10809`，无需发布端口。监听成功不代表远端节点可用。
+- 网页终端执行 `codex` 时，包装脚本读取 `CODEX_LOCAL_PROXY`，只为本次 CLI 进程设置 HTTP 和 HTTPS 代理。它启动的子进程也可能继承这些变量。Web 服务和独立运行的 npm、curl 等命令不受影响。不要在全局导出 `HTTP_PROXY` 或 `HTTPS_PROXY`。
+- 网页终端可用 `command -v codex` 确认入口为 `/usr/local/bin/codex`，用 `echo "$CODEX_LOCAL_PROXY"` 查看本地地址。若要停用，清空六项后重建容器。
+
+可选的离线自检需要 Docker、Bash 和 Node.js 24。在仓库根目录执行以下命令。测试会生成临时参数，禁止测试容器访问外网，也不会挂载生产数据卷。
 
 ```bash
-pwd
-npm prefix -g
-npm install -g @openai/codex
+docker build -t cloudmac:phase5 .
+bash test-codex.sh cloudmac:phase5
+```
+
+### 在网页终端首次授权
+
+打开 CloudMac 的终端，依次执行以下命令。镜像将全局 npm 包保存在 `/root/.npm-global`，将 Codex 登录状态保存在 `/root/.codex`。旧卷中已有的 Codex 版本会保留。
+
+```bash
 codex --version
 codex login --device-auth
+```
+
+在自己的浏览器打开终端显示的官方授权地址，登录并输入一次性代码。若账号未启用设备代码登录，按页面提示启用，或使用 `codex login` 提供的其他可用方式。不要把设备代码、密钥或 auth.json 发给他人。授权完成后回到终端检查登录状态，再进入项目目录。
+
+```bash
 codex login status
 cd /data/workspace
 codex
 ```
-
-按终端给出的地址与一次性代码，在自己的浏览器完成授权。若账号未启用设备代码方式，按提示启用或执行 `codex login` 选择受支持的登录方式。不要把设备代码、密钥或 auth.json 发给他人。原生部署的工作目录以 WORKSPACE_DIR 为准。
 
 - 执行 `stty size` 查看当前行列数。窗口缩放和最大化后，前端会重新适配 xterm 并同步 PTY 尺寸。手机和平板横向滚动快捷栏，点亮 Ctrl 后按 c 即可中断命令。
 - 连接断开会销毁 PTY。“重新连接”创建新 Shell。已安装的 CLI 和持久化配置仍在，未结束的交互进程不会恢复。容器重建不保留未挂载目录内的改动。
