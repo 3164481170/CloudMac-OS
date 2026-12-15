@@ -3,7 +3,15 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, mkdirSync, readFileSync, appendFileSync, statSync, rmSync } from 'node:fs'
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  appendFileSync,
+  statSync,
+  rmSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { gzipSync } from 'node:zlib'
@@ -71,6 +79,42 @@ async function test() {
   const root = mkdtempSync(tmpdir() + '/deepseek-shell-'),
     workspace = root + '/work'
   mkdirSync(workspace)
+  // Exercise installation and launch offline, including the official Web entry redirect.
+  writeFileSync(
+    root + '/npm',
+    `#!/bin/sh
+set -e
+test -z "$DEEPSEEK_API_KEY$JWT_SECRET$ADMIN_PASSWORD"
+for pkg; do :; done
+echo "$pkg" >> "${root}/installs"
+case "$pkg" in
+  node-linux-*@*)
+    mkdir -p "node_modules/\${pkg%@*}/bin"
+    ln -s "${process.execPath}" "node_modules/\${pkg%@*}/bin/node" ;;
+  @deepseek-ai/dsh@*)
+    mkdir -p node_modules/@deepseek-ai/dsh/lib
+    cat >node_modules/@deepseek-ai/dsh/lib/bin.js <<'JS'
+const fs = require('node:fs')
+const http = require('node:http')
+if (process.argv.includes('--help')) process.exit(0)
+const overlay = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('--patch')+1]))
+if (overlay[0].config.documentsDirectory !== process.cwd()) process.exit(1)
+const port = process.env.PORT
+http.createServer((req,res)=>{
+  if (req.url === '/?launch=test') {
+    res.writeHead(303, {location:'/', 'set-cookie':'dsh=ok; HttpOnly; Path=/'})
+    res.end()
+  } else {
+    res.end(req.headers.cookie?.includes('dsh=ok') && process.env.DEEPSEEK_API_KEY ? 'managed-ready' : 'missing')
+  }
+}).listen(Number(port), '127.0.0.1', () => console.log('dsh web: http://127.0.0.1:'+port+'/?launch=test'))
+JS
+    ;;
+  *) exit 1 ;;
+esac
+`,
+    { mode: 0o700 },
+  )
   const key = crypto.randomUUID(),
     password = crypto.randomUUID()
   const origin = 'http://127.0.0.1:39176',
@@ -86,6 +130,7 @@ async function test() {
     stdio: 'inherit',
     env: {
       ...process.env,
+      PATH: root + ':' + process.env.PATH,
       HOST: '127.0.0.1',
       PORT: '39176',
       COOKIE_SECURE: 'false',
@@ -111,6 +156,8 @@ async function test() {
       [configUrl, 'GET'],
       [configUrl, 'POST'],
       [ensure, 'POST'],
+      [origin + '/api/deepseek-shell/runtime', 'GET'],
+      [origin + '/api/deepseek-shell/install', 'POST'],
       [prefix + '/', 'GET'],
       [prefix + '/echo', 'PUT'],
     ]) {
@@ -145,6 +192,9 @@ async function test() {
     await shot('ds-intro')
     const api = page.request
     assert.equal((await api.post(configUrl, { data: { mode: 'web', port: 39176 } })).status(), 400)
+    assert.equal(await page.getByLabel('Web 服务').inputValue(), 'managed')
+    assert.equal(await page.getByLabel('本地端口').inputValue(), '3080')
+    await page.getByLabel('Web 服务').selectOption('external')
     await page.getByLabel('本地端口').fill(String(port))
     await page
       .getByLabel('启动命令', { exact: true })
@@ -235,14 +285,42 @@ async function test() {
       assert.ok((await api.post(configUrl, { data: { mode: 'web', port } })).ok())
       assert.ok((await api.post(ensure)).ok())
       assert.equal(await (await api.get(prefix + '/')).text(), 'already running')
-      assert.ok((await api.post(configUrl, { data: { mode: 'tui', startCommand: 'pwd' } })).ok())
+      assert.ok(
+        (
+          await api.post(configUrl, {
+            data: { mode: 'tui', startCommand: 'pwd', envVars: { DEEPSEEK_API_KEY: key } },
+          })
+        ).ok(),
+      )
       assert.ok(existing.listening)
     } finally {
       existing.close()
     }
+    await page.click('[title="DeepSeek 配置"]')
+    await page.getByText('Web 网页', { exact: true }).click()
+    await page.getByLabel('Web 服务').selectOption('managed')
+    await page.getByLabel('本地端口').fill(String(port))
+    await page.getByText('安装并打开').click()
+    await frame.getByText('managed-ready').waitFor()
+    const managed = (await (await api.get(configUrl)).json()).data
+    assert.equal(managed.managed, true)
+    assert.equal(managed.startCommand, '')
+    assert.ok(!JSON.stringify(managed).includes(key))
+    assert.equal(
+      (await (await api.get(origin + '/api/deepseek-shell/runtime')).json()).data.phase,
+      'ready',
+    )
+    await page.click('[title="刷新原页面"]')
+    await frame.getByText('managed-ready').waitFor()
+    assert.equal(
+      readFileSync(root + '/installs', 'utf8')
+        .trim()
+        .split('\n').length,
+      2,
+    )
     assert.deepEqual(errors, [])
     console.log(
-      'PASS: DeepSeek shell auth, launch, HTTP streaming, HTML, cookies, WS binary and subprotocol, iframe, popup, mobile PTY',
+      'PASS: DeepSeek shell auth, managed install, launch, HTTP streaming, HTML, cookies, WS binary and subprotocol, iframe, popup, mobile PTY',
     )
   } finally {
     await browser?.close()

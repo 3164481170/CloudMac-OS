@@ -126,6 +126,7 @@
 .ds-dimmer small {
   margin-left: 7px;
 }
+.ds-dimmer label > select,
 .ds-dimmer label > input,
 .ds-port,
 .ds-key {
@@ -199,4 +200,16 @@
   .ds-dimmer button[type='submit'] {
     flex: 1;
   }
+}
+
+.ds-dimmer select {
+  display: block;
+  color: var(--ink);
+  background: var(--bg);
+  font: inherit;
+  font-weight: 400;
+}
+.ds-status p:not([role='alert']) {
+  font-size: 13px;
+  color: var(--mute);
 }

@@ -185,11 +185,21 @@ codex
 
 ## DeepSeek 原生界面
 
-从 Dock 或手机主屏打开 **DeepSeek**。首次打开时选择原版 Web 页面或终端 TUI。CloudMac 提供窗口、进程管理和本地转发，Harness 需要另行安装。旧版 AI 工作台的文件保留在 `DATA_DIR/.ai-studio`，不会自动导入旧密钥、命令或会话。
+从 Dock 或手机主屏打开 **DeepSeek**。首次打开默认选择 **Web 网页 → 内置官方版**，也可连接已有 Web 服务或运行终端 TUI。旧版 AI 工作台的文件保留在 `DATA_DIR/.ai-studio`，不会自动导入旧密钥、命令或会话。
 
-- **Web 网页**。填写原版 Web 服务监听的本地端口（例如 `8080`）。已有服务可留空启动命令。需要自动拉起时，填写可在服务账号下执行的前台命令，无需追加 `&`。打开窗口或刷新时先检测端口，未监听才执行命令，最多等待 20 秒。启动进程收到 `HOST=127.0.0.1` 和所选 `PORT`，请确保程序实际使用该端口。标题栏可刷新页面、在新标签页打开原版页面、重新配置。
+### 一键安装官方 Web 版
+
+1. 如果旧配置出现 `dsh: command not found` 或“启动命令已退出”，点 **配置**，选择 **Web 网页 → 内置官方版**。保留工作目录，端口建议用空闲的 `3080`，无需填写启动命令。已保存的 API Key 留空即可保留。
+2. 点 **安装并打开**。服务器会通过 npm 下载独立的 Node.js `24.22.3` 和官方 `@deepseek-ai/dsh@0.3.0-rc.2`。首次安装可能需要几分钟，关闭窗口后安装会继续。再次打开会复用已安装的版本。系统 Node.js 22 可保留，终端无需全局 `dsh` 命令。
+3. 阅读原版页面首次使用提示并继续。如果 Harness 提示登录，可按原版引导登录或添加 API Key。首次默认工作区位于所选工作目录下的 `deepseek-harness/default-workspace`。要处理已有项目，在原版页面中选择对应文件夹。
+
+内置版支持 Linux x64 和 arm64，服务账号需要能使用 npm、访问 npm 源，并能在 `DATA_DIR/.deepseek-shell` 下写入和运行程序。建议预留至少 2 GB 磁盘空间。网络超时后检查服务器 npm 源并点 **重试**。独立运行环境与 Harness 用户数据均随数据目录持久化，用户数据位于其中的 `profile` 目录。服务仅监听 `127.0.0.1`，端口已占用时请选择其他端口。
+
+### 其他模式与数据管理
+
+- **已有服务 / 自定义命令**。填写原版 Web 服务监听的本地端口（例如 `8080`）。已有服务可留空启动命令。需要自动拉起时，填写可在服务账号下执行的前台命令，无需追加 `&`。打开窗口或刷新时先检测端口，未监听才执行命令，最多等待 20 秒。启动进程收到 `HOST=127.0.0.1` 和所选 `PORT`，请确保程序实际使用该端口。标题栏可刷新页面、在新标签页打开原版页面、重新配置。
 - **终端 TUI**。填写已安装的命令（例如 `deepseek-harness`）和工作目录。默认使用服务端 `WORKSPACE_DIR`，例如 `/workspace/cloudmac-data/workspace`。CloudMac 在指定目录直接启动 PTY，保留原版终端交互、窗口尺寸同步和移动端快捷键。关闭窗口或断开连接会结束 PTY，重新连接会重新执行命令。
-- **Docker**。回环地址和工作目录都以 CloudMac 容器为准。默认工作区为 `/data/workspace`。需在同一容器内安装程序或通过共享网络命名空间运行服务，无需将 Harness 端口发布到公网。
+- **Docker**。回环地址和工作目录都以 CloudMac 容器为准。默认工作区为 `/data/workspace`。外部服务需在同一容器或共享网络命名空间运行，无需将 Harness 端口发布到公网。
 - **环境变量**。界面可填写 `DEEPSEEK_API_KEY`。配置保存在 `DATA_DIR/.deepseek-shell/config.json`，文件权限为 600。环境变量在磁盘上明文保存，接口只返回掩码。请保护数据目录和备份，勿在启动命令中直接填写密钥。环境变量只注入新启动的进程，已运行的外部服务需自行配置。
 
 **只连接可信服务**。Web 页面通过 CloudMac 同源路径加载，具有同源页面权限。启动命令具有服务账号权限。代理固定转发到本机回环地址，不向上游发送 CloudMac 登录 Cookie。它会移除禁止嵌入的响应头，保留其他 CSP 指令，并为缺少 base 标签的 HTML 头部补充代理前缀。若 Harness 使用以斜杠开头的固定资源、API 或 WebSocket 路径，请将原程序的公开基础路径配置为 `/api/deepseek-proxy/`。CloudMac 不改写原程序的 JavaScript。
@@ -254,7 +264,9 @@ JSON 成功响应为 `{"success":true,"data":...}`，失败响应为 `{"success"
 | DELETE | /api/notes/:id | 删除备忘录 |
 | GET、PUT | /api/settings | 读取或更新 wallpaper（0–4 或 HTTP(S) URL）和 theme（light、dark） |
 | WebSocket | /api/events | 推送备忘录和设置变动 |
-| GET、POST | /api/deepseek-shell/config | 读取或保存 mode（web、tui）、port、startCommand、cwd 和 envVars |
+| GET、POST | /api/deepseek-shell/config | 读取或保存 mode（web、tui）、managed（内置 Web 版）、port、startCommand、cwd 和 envVars |
+| GET | /api/deepseek-shell/runtime | 查询独立运行环境的安装状态与版本 |
+| POST | /api/deepseek-shell/install | 开始安装，复用进行中的任务或已安装版本 |
 | POST | /api/deepseek-shell/ensure-running | 检测 Web 端口，必要时启动并等待就绪 |
 | HTTP、WebSocket | /api/deepseek-proxy/* | 登录后访问本机 Web Harness，保留路径和查询参数 |
 | WebSocket | /api/deepseek-shell/tui | 在配置目录启动原生终端程序，使用下方终端帧格式 |

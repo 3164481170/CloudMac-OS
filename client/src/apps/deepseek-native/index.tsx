@@ -10,12 +10,20 @@ import {
   SquareTerminal,
   X,
 } from 'lucide-react'
-import type { DeepSeekConfig } from '@cloudmac/shared'
+import type { DeepSeekConfig, DeepSeekRuntime } from '@cloudmac/shared'
 import { api } from '../../api'
 import { TerminalView } from '../terminal'
 import './shell.css'
 
-const url = '/api/deepseek-proxy/'
+const proxyUrl = '/api/deepseek-proxy/'
+const steps = {
+  missing: '正在准备安装…',
+  node: '正在安装独立 Node.js 24…',
+  harness: '正在安装官方 DeepSeek Harness…',
+  checking: '正在验证安装…',
+  ready: '正在启动 DeepSeek…',
+  failed: '安装失败',
+}
 function configured(config: DeepSeekConfig) {
   return config.mode === 'web' ? !!config.port : !!config.startCommand
 }
@@ -29,7 +37,20 @@ function Configure({
   onCancel: () => void
 }) {
   const [mode, choose] = useState(initial.mode)
-  const [port, setPort] = useState(initial.port?.toString() ?? '')
+  const [port, setPort] = useState(initial.port?.toString() ?? '3080')
+  const [managed, selectManaged] = useState(initial.managed || !configured(initial))
+  const [installed, setInstalled] = useState(false)
+  useEffect(() => {
+    let live = true
+    api<DeepSeekRuntime>('deepseek-shell/runtime')
+      .then((s) => {
+        if (live) setInstalled(s.phase === 'ready')
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [])
   const [commands, setCommands] = useState({
     web: '',
     tui: '',
@@ -52,6 +73,7 @@ function Configure({
     try {
       const config: DeepSeekConfig = {
         mode,
+        managed: web && managed,
         port: port ? Number(port) : null,
         startCommand: commands[mode].trim(),
         cwd: cwd.trim(),
@@ -85,7 +107,7 @@ function Configure({
           </span>
           <div>
             <h2>{canCancel ? 'DeepSeek 配置' : '连接 DeepSeek Harness'}</h2>
-            <p>在此窗口使用本机已安装的原版界面</p>
+            <p>在 CloudMac 中打开原版界面</p>
           </div>
           {canCancel && (
             <button type="button" title="关闭配置" disabled={saving} onClick={onCancel}>
@@ -105,6 +127,26 @@ function Configure({
         </div>
         {web && (
           <label>
+            Web 服务
+            <select
+              aria-label="Web 服务"
+              value={managed ? 'managed' : 'external'}
+              onChange={(e) => selectManaged(e.target.value === 'managed')}
+            >
+              <option value="managed">内置官方版</option>
+              <option value="external">已有服务 / 自定义命令</option>
+            </select>
+          </label>
+        )}
+        {web && managed && (
+          <p>
+            {installed
+              ? '独立运行环境已安装，可直接启动。'
+              : '首次安装会下载 Node.js 24 和官方 Harness，建议预留 2 GB 空间。'}
+          </p>
+        )}
+        {web && (
+          <label>
             本地端口
             <div className="ds-port">
               <span>127.0.0.1 :</span>
@@ -116,25 +158,27 @@ function Configure({
                 inputMode="numeric"
                 value={port}
                 onChange={(e) => setPort(e.target.value)}
-                placeholder="8080"
+                placeholder="3080"
                 required
               />
             </div>
           </label>
         )}
-        <label>
-          启动命令{web && <small>可选</small>}
-          <input
-            aria-label="启动命令"
-            required={!web}
-            value={commands[mode]}
-            onChange={(e) => setCommands({ ...commands, [mode]: e.target.value })}
-            placeholder={web ? '服务已在运行时留空' : 'deepseek-harness'}
-            spellCheck={false}
-            autoComplete="off"
-          />
-        </label>
-        {(!web || commands.web) && (
+        {(!web || !managed) && (
+          <label>
+            启动命令{web && <small>可选</small>}
+            <input
+              aria-label="启动命令"
+              required={!web}
+              value={commands[mode]}
+              onChange={(e) => setCommands({ ...commands, [mode]: e.target.value })}
+              placeholder={web ? '服务已在运行时留空' : '输入已安装的终端程序命令'}
+              spellCheck={false}
+              autoComplete="off"
+            />
+          </label>
+        )}
+        {(!web || managed || commands.web) && (
           <label>
             工作目录
             <input
@@ -177,9 +221,11 @@ function Configure({
           </button>
         )}
         <p>
-          {web
-            ? '仅连接受信任的本地服务。密钥只传给由 CloudMac 启动的进程。'
-            : '命令将在真实终端中运行，使用服务账号的文件权限。'}
+          {web && managed
+            ? '使用隔离的运行环境，不修改系统 Node.js。'
+            : web
+              ? '仅连接受信任的本地服务。密钥只传给由 CloudMac 启动的进程。'
+              : '命令将在真实终端中运行，使用服务账号的文件权限。'}
         </p>
         {error && <p role="alert">{error}</p>}
         <footer>
@@ -189,7 +235,7 @@ function Configure({
             </button>
           )}
           <button type="submit" disabled={saving || (!web && !commands.tui.trim())}>
-            {saving ? '正在保存…' : '保存并打开'}
+            {saving ? '正在保存…' : web && managed && !installed ? '安装并打开' : '保存并打开'}
           </button>
         </footer>
       </form>
@@ -203,7 +249,10 @@ export default function DeepSeek({ actions }: { actions?: HTMLDivElement | null 
   const [revision, reload] = useState(0)
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
+  const [progress, setProgress] = useState('')
+  const url = config?.managed ? proxyUrl + '?cloudmac_open=1' : proxyUrl
   function refresh() {
+    setProgress('')
     setReady(false)
     setError('')
     reload((n) => n + 1)
@@ -218,7 +267,21 @@ export default function DeepSeek({ actions }: { actions?: HTMLDivElement | null 
         configure(true)
         return
       }
-      if (current.mode === 'web') await api('deepseek-shell/ensure-running', {})
+      if (current.mode === 'web') {
+        if (current.managed) {
+          let status = await api<DeepSeekRuntime>('deepseek-shell/install', {})
+          while (live && status.phase !== 'ready') {
+            if (status.phase === 'failed') throw Error(status.error)
+            setProgress(steps[status.phase])
+            await new Promise((resolve) => setTimeout(resolve, 1800))
+            if (!live) return
+            status = await api<DeepSeekRuntime>('deepseek-shell/runtime')
+          }
+          if (!live) return
+          setProgress(steps.ready)
+        }
+        await api('deepseek-shell/ensure-running', {})
+      }
       if (live) setReady(true)
     }
     open().catch((e) => {
@@ -272,13 +335,22 @@ export default function DeepSeek({ actions }: { actions?: HTMLDivElement | null 
                   <p role="alert">{error}</p>
                   <div>
                     <button onClick={refresh}>重试</button>
-                    {config && <button onClick={() => configure(true)}>配置</button>}
+                    {config && (
+                      <button onClick={() => configure(true)}>
+                        {!config.managed && /^dsh web(?: |$)/.test(config.startCommand)
+                          ? '配置内置官方版'
+                          : '配置'}
+                      </button>
+                    )}
                   </div>
                 </>
               ) : (
                 <>
                   <LoaderCircle size={24} className="animate-spin" />
-                  正在连接 DeepSeek…
+                  {progress || '正在连接 DeepSeek…'}
+                  {progress && progress !== steps.ready && (
+                    <p>首次安装可能需要几分钟。关闭窗口后安装会继续。</p>
+                  )}
                 </>
               )}
             </div>
@@ -287,7 +359,11 @@ export default function DeepSeek({ actions }: { actions?: HTMLDivElement | null 
       </div>
       {edit && config && (
         <Configure
-          initial={config}
+          initial={
+            error && !config.managed && /^dsh web(?: |$)/.test(config.startCommand)
+              ? { ...config, managed: true }
+              : config
+          }
           onCancel={() => configure(false)}
           onSave={(value) => {
             setConfig(value)

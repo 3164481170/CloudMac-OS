@@ -5,6 +5,9 @@ import { createConnection } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import type { DeepSeekConfig } from '@cloudmac/shared'
+import { createInterface } from 'node:readline'
+import { stripVTControlCharacters } from 'node:util'
+import { runtime, runtimePath, RuntimeInstaller } from './deepseek-runtime.js'
 import { data, workspace } from '../db/index.js'
 
 const dir = join(data, '.deepseek-shell')
@@ -16,6 +19,7 @@ const text = z
   .refine((v) => !v.includes('\0'))
 const schema = z.object({
   mode: z.enum(['web', 'tui']),
+  managed: z.boolean().default(false),
   port: z.number().int().min(1).max(65535).nullable().default(null),
   startCommand: text.transform((s) => s.trim()).default(''),
   cwd: z.string().max(4096).refine(isAbsolute).default(workspace),
@@ -56,6 +60,13 @@ function terminate(child: ChildProcess, signal: NodeJS.Signals) {
 }
 export class DeepSeekService {
   config = load()
+  readonly installer = new RuntimeInstaller()
+  private entry?: string
+  // The original DSH launch link is only used for the initial local request.
+  // It must never be returned in config, diagnostics, or the browser's URL.
+  entryPath() {
+    return this.child && this.config.managed ? this.entry : undefined
+  }
   private child?: ChildProcess
   private pending?: Promise<void>
   private stopping = Promise.resolve()
@@ -65,6 +76,8 @@ export class DeepSeekService {
   }
   save(body: unknown, cloudPort: number) {
     const next = schema.parse(body)
+    if (next.mode === 'tui') next.managed = false
+    if (next.managed) next.startCommand = ''
     if (next.mode === 'web' && (!next.port || next.port === cloudPort))
       throw new HarnessError('请填写与 CloudMac 不同的本地端口')
     if (next.mode === 'tui' && !next.startCommand) throw new HarnessError('请填写 TUI 启动命令')
@@ -84,6 +97,7 @@ export class DeepSeekService {
     return publicConfig(next)
   }
   stop() {
+    this.entry = undefined
     this.lifetime.abort()
     this.pending = undefined
     const child = this.child
@@ -117,14 +131,46 @@ export class DeepSeekService {
     if (config.mode !== 'web' || !port || port === Number(process.env.PORT || 3000))
       throw new HarnessError('请先配置 Web 端口')
     await this.stopping
-    if (await listening(port)) return
+    const managed = config.managed
+    if (await listening(port)) {
+      if (managed && !this.entryPath())
+        throw new HarnessError('所选端口已被其他服务占用，请更换端口或选择已有服务。')
+      return
+    }
     signal.throwIfAborted()
-    if (!startCommand)
+    if (managed && this.installer.status().phase !== 'ready')
+      throw new HarnessError('请先安装官方 DeepSeek Harness。')
+    if (!managed && !startCommand)
       throw new HarnessError('端口尚未监听。请先启动原版服务，或在配置中填写启动命令。')
-    const child = spawn(process.env.SHELL || '/bin/sh', ['-c', startCommand], {
+    const overlay = join(dir, 'cloudmac-workspace.yml')
+    if (managed) {
+      mkdirSync(runtime.home, { recursive: true, mode: 0o700 })
+      // Headless containers lack xdg-user-dir. Use DSH's deployment override for
+      // first-use workspace creation without modifying the user's profile.
+      writeFileSync(
+        overlay,
+        JSON.stringify([{ id: 'workspace-controller', config: { documentsDirectory: cwd } }]),
+        { mode: 0o600 },
+      )
+    }
+    const executable = managed ? runtime.node : process.env.SHELL || '/bin/sh'
+    const args = managed
+      ? [
+          runtime.dsh,
+          'web',
+          '--patch',
+          overlay,
+          '--port',
+          String(port),
+          '--host',
+          '127.0.0.1',
+          '--no-open',
+        ]
+      : ['-c', startCommand]
+    const child = spawn(executable, args, {
       cwd,
       detached: true,
-      stdio: 'ignore',
+      stdio: managed ? ['ignore', 'pipe', 'pipe'] : 'ignore',
       env: {
         HOME: process.env.HOME,
         PATH: process.env.PATH,
@@ -132,21 +178,50 @@ export class DeepSeekService {
         PORT: String(port),
         HOST: '127.0.0.1',
         ...envVars,
+        ...(managed
+          ? { PATH: runtimePath(runtime.node), DSH_HOME: runtime.home, NO_COLOR: '1' }
+          : {}),
       },
     })
     this.child = child
+    if (managed) {
+      const origin = 'http://127.0.0.1:' + port
+      for (const stream of [child.stdout!, child.stderr!]) {
+        const lines = createInterface({ input: stream })
+        lines.on('line', (line) => {
+          if (this.child !== child || this.entry) return
+          const value = stripVTControlCharacters(line).trim()
+          const match = /^dsh web:\s+(https?:\/\/\S+)$/i.exec(value)
+          if (!match || !URL.canParse(match[1])) return
+          const url = new URL(match[1])
+          if (url.origin === origin && url.pathname === '/' && url.search)
+            this.entry = url.pathname + url.search
+        })
+      }
+    }
     let failed = false
     const exited = () => {
       failed = true
-      if (this.child === child) this.child = undefined
+      if (this.child === child) {
+        this.child = undefined
+        this.entry = undefined
+      }
     }
     child.once('error', exited)
     child.once('exit', exited)
     const deadline = Date.now() + 20000
     while (Date.now() < deadline) {
       await delay(150, undefined, { signal })
-      if (await listening(port)) return
-      if (failed) throw new HarnessError('启动命令已退出，请检查命令、依赖和工作目录。')
+      if (failed) {
+        if (child.exitCode === 127)
+          throw new HarnessError('找不到启动命令。请在配置中选择「内置官方版」，无需手动安装 dsh。')
+        throw new HarnessError(
+          '启动命令已退出（' +
+            (child.exitCode ?? child.signalCode ?? '启动失败') +
+            '），请检查命令、依赖和工作目录。',
+        )
+      }
+      if ((!managed || this.entry) && (await listening(port))) return
     }
     if (this.child === child) {
       const stopping = this.stop()

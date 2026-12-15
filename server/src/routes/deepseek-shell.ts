@@ -127,7 +127,12 @@ function proxy(req: FastifyRequest, res: FastifyReply, service: DeepSeekService)
     socket = raw.socket,
     out = res.raw
   const suffix = req.url.slice(prefix.length)
-  const path = suffix.startsWith('/') ? suffix : '/' + suffix
+  let path = suffix.startsWith('/') ? suffix : '/' + suffix
+  if (service.config.managed && req.method === 'GET' && path === '/?cloudmac_open=1') {
+    const entry = service.entryPath()
+    if (!entry) return res.code(409).send({ error: '官方服务未就绪，请重新打开 DeepSeek。' })
+    path = entry
+  }
   const upstream = request({
     host,
     port,
@@ -224,8 +229,10 @@ export function deepseekShell(api: FastifyInstance) {
   api.server.prependListener('upgrade', captureHead)
   api.addHook('preClose', async () => {
     api.server.removeListener('upgrade', captureHead)
-    await service.stop()
+    await Promise.all([service.stop(), service.installer.shutdown()])
   })
+  api.get('/api/deepseek-shell/runtime', async () => service.installer.status())
+  api.post('/api/deepseek-shell/install', async () => service.installer.begin())
   api.get('/api/deepseek-shell/config', async () => publicConfig(service.config))
   api.post('/api/deepseek-shell/config', async (req, res) => {
     try {

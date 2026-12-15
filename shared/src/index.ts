@@ -28,9 +28,17 @@ export type TerminalServerMessage =
   { type: 'output'; data: string } | { type: 'exit'; code: number }
 
 export interface DeepSeekConfig {
+  managed?: boolean
   mode: 'web' | 'tui'
   port: number | null
   startCommand: string
   cwd: string
   envVars: Record<string, string>
+}
+
+export interface DeepSeekRuntime {
+  phase: 'missing' | 'node' | 'harness' | 'checking' | 'ready' | 'failed'
+  error: string
+  version: string
+  nodeVersion: string
 }
