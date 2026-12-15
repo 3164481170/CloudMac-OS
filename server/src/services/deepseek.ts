@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join, isAbsolute } from 'node:path'
 import { createConnection } from 'node:net'
@@ -53,10 +53,15 @@ function listening(port: number) {
   })
 }
 function terminate(child: ChildProcess, signal: NodeJS.Signals) {
-  if (child.pid)
-    try {
-      process.kill(-child.pid, signal)
-    } catch {}
+  if (!child.pid) return
+  if (process.platform === 'win32') {
+    // Windows 没有进程组信号，taskkill /T 结束整棵进程树
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+    return
+  }
+  try {
+    process.kill(-child.pid, signal)
+  } catch {}
 }
 export class DeepSeekService {
   config = load()
@@ -170,9 +175,10 @@ export class DeepSeekService {
     const child = spawn(executable, args, {
       cwd,
       detached: true,
+      windowsHide: true,
       stdio: managed ? ['ignore', 'pipe', 'pipe'] : 'ignore',
       env: {
-        HOME: process.env.HOME,
+        HOME: process.env.HOME || process.env.USERPROFILE,
         PATH: process.env.PATH,
         LANG: 'C.UTF-8',
         PORT: String(port),

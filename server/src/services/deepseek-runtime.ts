@@ -1,25 +1,38 @@
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises'
-import { join, dirname } from 'node:path'
+import { join, dirname, delimiter } from 'node:path'
 import type { DeepSeekRuntime } from '@cloudmac/shared'
 import { data } from '../db/index.js'
 
 const nodeVersion = '24.22.3'
 const dshVersion = '0.3.0-rc.2'
-const platform = 'node-linux-' + process.arch
+const windows = process.platform === 'win32'
+// npm 上的平台包名是 node-linux-* 与 node-win-*（win32 不带 32）
+const platform = 'node-' + (windows ? 'win' : process.platform) + '-' + process.arch
 const root = join(data, '.deepseek-shell')
 const destination = join(root, platform + '-' + nodeVersion + '-dsh-' + dshVersion)
 function binaries(dir: string) {
   return {
-    node: join(dir, 'node_modules', platform, 'bin/node'),
+    node: join(dir, 'node_modules', platform, 'bin', windows ? 'node.exe' : 'node'),
     dsh: join(dir, 'app/node_modules/@deepseek-ai/dsh/lib/bin.js'),
   }
 }
 export const runtime = { ...binaries(destination), home: join(root, 'profile') }
 const basePath = process.env.PATH || '/usr/local/bin:/usr/bin:/bin'
 export function runtimePath(node: string) {
-  return dirname(node) + ':' + basePath
+  return dirname(node) + delimiter + basePath
+}
+function killTree(child: ReturnType<typeof spawn>, signal: NodeJS.Signals) {
+  if (!child.pid) return
+  if (windows) {
+    // Windows 没有进程组信号，taskkill /T 结束整棵进程树
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+    return
+  }
+  try {
+    process.kill(-child.pid, signal)
+  } catch {}
 }
 
 function installError(log: string) {
@@ -32,7 +45,15 @@ function installError(log: string) {
 // Use fixed package names and a private prefix. Never expose CloudMac or model keys to npm.
 async function run(bin: string, args: string[], cwd: string, path: string, signal: AbortSignal) {
   signal.throwIfAborted()
-  const env: NodeJS.ProcessEnv = { PATH: path, HOME: process.env.HOME, LANG: 'C.UTF-8' }
+  const env: NodeJS.ProcessEnv = {
+    PATH: path,
+    HOME: process.env.HOME || process.env.USERPROFILE,
+    LANG: 'C.UTF-8',
+  }
+  // Windows 下 npm / node 还依赖这些系统变量（cmd、用户目录、临时目录）
+  if (windows)
+    for (const key of ['SYSTEMROOT', 'COMSPEC', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP'])
+      if (process.env[key]) env[key] = process.env[key]
   for (const key of [
     'NODE_EXTRA_CA_CERTS',
     'NPM_CONFIG_REGISTRY',
@@ -43,23 +64,34 @@ async function run(bin: string, args: string[], cwd: string, path: string, signa
   ]) {
     if (process.env[key]) env[key] = process.env[key]
   }
+  // Windows 上 npm 是 npm.cmd：Node 不能直接 spawn，优先用当前 Node 执行 npm-cli.js
+  let command = bin
+  let commandArgs = args
+  let shell = false
+  if (bin === 'npm' && windows) {
+    const npmCli = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js')
+    if (existsSync(npmCli)) {
+      command = process.execPath
+      commandArgs = [npmCli, ...args]
+    } else {
+      command = 'npm.cmd'
+      shell = true
+    }
+  }
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(bin, args, {
+    const child = spawn(command, commandArgs, {
       cwd,
       env,
       detached: true,
+      shell,
+      windowsHide: true,
       stdio: ['ignore', 'ignore', 'pipe'],
     })
     let tail = ''
     child.stderr.setEncoding('utf8').on('data', (chunk) => {
       tail = (tail + chunk).slice(-4096)
     })
-    const abort = () => {
-      if (child.pid)
-        try {
-          process.kill(-child.pid, 'SIGKILL')
-        } catch {}
-    }
+    const abort = () => killTree(child, 'SIGKILL')
     signal.addEventListener('abort', abort, { once: true })
     child.once('error', (err: NodeJS.ErrnoException) =>
       reject(
@@ -95,7 +127,7 @@ export class RuntimeInstaller {
     if (!this.pending && this.status().phase !== 'ready') {
       this.error = ''
       this.phase = 'node'
-      const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(900000)])
+      const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(1800000)])
       this.pending = this.install(signal)
         .catch((e) => {
           this.phase = 'failed'
@@ -116,8 +148,8 @@ export class RuntimeInstaller {
     await this.pending
   }
   private async install(signal: AbortSignal) {
-    if (process.platform !== 'linux' || !['x64', 'arm64'].includes(process.arch))
-      throw new Error('内置版支持 Linux x64 和 arm64。')
+    if (!['linux', 'win32'].includes(process.platform) || !['x64', 'arm64'].includes(process.arch))
+      throw new Error('内置版支持 Linux 与 Windows 的 x64 和 arm64。')
     await mkdir(root, { recursive: true, mode: 0o700 })
     const dir = await mkdtemp(join(root, '.install-'))
     const app = join(dir, 'app')
