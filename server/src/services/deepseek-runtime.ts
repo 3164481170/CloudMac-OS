@@ -18,7 +18,11 @@ function binaries(dir: string) {
     dsh: join(dir, 'app/node_modules/@deepseek-ai/dsh/lib/bin.js'),
   }
 }
-export const runtime = { ...binaries(destination), home: join(root, 'profile') }
+export const runtime = {
+  ...binaries(destination),
+  home: join(root, 'profile'),
+  aiBase: join(destination, 'app', 'node_modules', '@deepseek-ai'),
+}
 const basePath = process.env.PATH || '/usr/local/bin:/usr/bin:/bin'
 export function runtimePath(node: string) {
   return dirname(node) + delimiter + basePath

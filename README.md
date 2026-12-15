@@ -193,7 +193,7 @@ codex
 2. 点 **安装并打开**。服务器会通过 npm 下载独立的 Node.js `24.22.3` 和官方 `@deepseek-ai/dsh@0.3.0-rc.2`。首次安装可能需要几分钟，关闭窗口后安装会继续。再次打开会复用已安装的版本。系统 Node.js 22 可保留，终端无需全局 `dsh` 命令。
 3. 阅读原版页面首次使用提示并继续。如果 Harness 提示登录，可按原版引导登录或添加 API Key。首次默认工作区位于所选工作目录下的 `deepseek-harness/default-workspace`。要处理已有项目，在原版页面中选择对应文件夹。
 
-内置版支持 Linux x64 和 arm64，服务账号需要能使用 npm、访问 npm 源，并能在 `DATA_DIR/.deepseek-shell` 下写入和运行程序。建议预留至少 2 GB 磁盘空间。网络超时后检查服务器 npm 源并点 **重试**。独立运行环境与 Harness 用户数据均随数据目录持久化，用户数据位于其中的 `profile` 目录。服务仅监听 `127.0.0.1`，端口已占用时请选择其他端口。
+内置版支持 Linux 与 Windows 的 x64 和 arm64，服务账号需要能使用 npm、访问 npm 源，并能在 `DATA_DIR/.deepseek-shell` 下写入和运行程序。建议预留至少 2 GB 磁盘空间。网络超时后检查服务器 npm 源并点 **重试**。独立运行环境与 Harness 用户数据均随数据目录持久化，用户数据位于其中的 `profile` 目录。服务仅监听 `127.0.0.1`，端口已占用时请选择其他端口。
 
 ### 其他模式与数据管理
 
@@ -205,6 +205,16 @@ codex
 **只连接可信服务**。Web 页面通过 CloudMac 同源路径加载，具有同源页面权限。启动命令具有服务账号权限。代理固定转发到本机回环地址，不向上游发送 CloudMac 登录 Cookie。它会移除禁止嵌入的响应头，保留其他 CSP 指令，并为缺少 base 标签的 HTML 头部补充代理前缀。若 Harness 使用以斜杠开头的固定资源、API 或 WebSocket 路径，请将原程序的公开基础路径配置为 `/api/deepseek-proxy/`。CloudMac 不改写原程序的 JavaScript。
 
 切换配置会断开旧连接并停止 CloudMac 管理的 Web 进程。已由外部启动的进程不受影响。关闭 Web 窗口后服务继续运行，之后打开会复用。开发环境构建后可用 `npm run test:deepseek -w client` 运行本地测试服务与 Chromium 集成测试，无需实际 API Key。
+
+### 内置 dsh-purge
+
+内置官方版在启动前会自动集成仓库自带的 dsh-purge 1.1.71（`server/resources/dsh-purge`，MIT）：
+
+- 把插件复制到 `DATA_DIR/.deepseek-shell/profile/plugins/dsh-purge` 与 `profiles/web/node_modules/dsh-purge`，并在 `profiles/web/package.json` 的依赖与 `dsh.profile.bundles` 中登记 `dsh-purge`。
+- 用隔离运行时的 Node 执行 `server/resources/purge-apply.mjs`，把清洗补丁应用到隔离目录里的 `app/node_modules/@deepseek-ai`（备份为同目录 `*.dshpurge.bak`），并写入默认提示词 `profile/prompt-inject.md`。对不上当前版本的补丁会跳过，不中断启动。
+- 托管进程带 `DSH_PURGE_ONLY_AI_BASE`，dsh-purge 的宿主枚举只返回隔离目录这一份，不会触碰机器上其它 DSH 安装或桌面端。
+- 托管进程带 `CLOUDMAC_MANAGED=1`：dsh-purge 点「应用/重启」后不再自行拉起浏览器和进程，而是退出当前进程，由 CloudMac 在同一端口自动重新拉起并抓取新的入口链接；连续失败 5 次后停止自动重启。
+- 外部服务/自定义命令与终端 TUI 模式不启用集成。
 
 ## 应用与扩展
 

@@ -8,6 +8,7 @@ import type { DeepSeekConfig } from '@cloudmac/shared'
 import { createInterface } from 'node:readline'
 import { stripVTControlCharacters } from 'node:util'
 import { runtime, runtimePath, RuntimeInstaller } from './deepseek-runtime.js'
+import { ensurePurge } from './deepseek-purge.js'
 import { data, workspace } from '../db/index.js'
 
 const dir = join(data, '.deepseek-shell')
@@ -73,6 +74,8 @@ export class DeepSeekService {
     return this.child && this.config.managed ? this.entry : undefined
   }
   private child?: ChildProcess
+  private booted = false
+  private autoRestarts = 0
   private pending?: Promise<void>
   private stopping = Promise.resolve()
   private lifetime = new AbortController()
@@ -103,6 +106,8 @@ export class DeepSeekService {
   }
   stop() {
     this.entry = undefined
+    this.booted = false
+    this.autoRestarts = 0
     this.lifetime.abort()
     this.pending = undefined
     const child = this.child
@@ -150,6 +155,13 @@ export class DeepSeekService {
     const overlay = join(dir, 'cloudmac-workspace.yml')
     if (managed) {
       mkdirSync(runtime.home, { recursive: true, mode: 0o700 })
+      // 每次托管启动前把内置 dsh-purge 装进隔离 DSH 并应用清洗；失败不阻断启动。
+      try {
+        await ensurePurge()
+      } catch (err) {
+        console.error('[cloudmac] 内置 dsh-purge 集成失败:', err)
+      }
+      signal.throwIfAborted()
       // Headless containers lack xdg-user-dir. Use DSH's deployment override for
       // first-use workspace creation without modifying the user's profile.
       writeFileSync(
@@ -185,7 +197,14 @@ export class DeepSeekService {
         HOST: '127.0.0.1',
         ...envVars,
         ...(managed
-          ? { PATH: runtimePath(runtime.node), DSH_HOME: runtime.home, NO_COLOR: '1' }
+          ? {
+              PATH: runtimePath(runtime.node),
+              DSH_HOME: runtime.home,
+              NO_COLOR: '1',
+              DSH_SURFACE: 'web',
+              DSH_PURGE_ONLY_AI_BASE: runtime.aiBase,
+              CLOUDMAC_MANAGED: '1',
+            }
           : {}),
       },
     })
@@ -211,6 +230,14 @@ export class DeepSeekService {
       if (this.child === child) {
         this.child = undefined
         this.entry = undefined
+        // 托管子进程退出（如 dsh-purge 应用后主动退出）由服务端自动拉起并抓新入口
+        if (managed && this.booted && this.config === config && !signal.aborted && this.autoRestarts < 5) {
+          this.autoRestarts += 1
+          setTimeout(() => {
+            if (this.config !== config || signal.aborted || this.child) return
+            void this.ensure().catch(() => {})
+          }, 600)
+        }
       }
     }
     child.once('error', exited)
@@ -227,7 +254,13 @@ export class DeepSeekService {
             '），请检查命令、依赖和工作目录。',
         )
       }
-      if ((!managed || this.entry) && (await listening(port))) return
+      if ((!managed || this.entry) && (await listening(port))) {
+        if (managed) {
+          this.booted = true
+          this.autoRestarts = 0
+        }
+        return
+      }
     }
     if (this.child === child) {
       const stopping = this.stop()
