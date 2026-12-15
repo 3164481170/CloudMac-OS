@@ -44,14 +44,26 @@ export function sandbox(input: string) {
   return parts
 }
 const path = z.string().max(4096).transform(sandbox)
+// POSIX 用目录描述符钉住路径；Windows 没有 /proc/self/fd，改为逐级 lstat 检查后使用路径。
+const posixFd = process.platform !== 'win32'
 const flags = C.O_DIRECTORY | C.O_NOFOLLOW
-const root = openSync(workspace, flags)
+const root = posixFd ? openSync(workspace, flags) : -1
 const pinned = (fd: number) => '/proc/self/fd/' + fd
+const rooted = posixFd ? pinned(root) : workspace
 function deny(): never {
   throw Object.assign(Error(), { statusCode: 403 })
 }
 // Walk one component per open. Pin each parent until the next descriptor is acquired.
 function inside<T>(parts: string[], run: (dir: string) => T) {
+  if (!posixFd) {
+    let dir = workspace
+    for (const part of parts) {
+      dir = dir + '/' + part
+      const info = lstatSync(dir)
+      if (!info.isDirectory() || info.isSymbolicLink()) deny()
+    }
+    return run(dir)
+  }
   let fd = root
   try {
     for (const part of parts) {
@@ -83,6 +95,13 @@ function ensureFree(file: string) {
 }
 // Remove links as directory entries, never traverse their targets.
 function remove(file: string) {
+  if (!posixFd) {
+    const info = lstatSync(file)
+    if (!info.isDirectory() || info.isSymbolicLink()) return unlinkSync(file)
+    for (const entry of readdirSync(file)) remove(file + '/' + entry)
+    rmdirSync(file)
+    return
+  }
   if (!lstatSync(file).isDirectory()) return unlinkSync(file)
   const fd = openSync(file, flags)
   try {
@@ -182,7 +201,7 @@ export async function files(api: FastifyInstance) {
     const q = z.object({ path: z.string().optional(), name: name.optional() }).parse(req.query)
     let parent = q.path,
       filename = q.name
-    const temp = pinned(root) + '/' + temporary + crypto.randomUUID()
+    const temp = rooted + '/' + temporary + crypto.randomUUID()
     let created = false
     try {
       for await (const part of req.parts()) {
