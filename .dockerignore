@@ -11,3 +11,4 @@ shared/downloads
 !docker-entrypoint.sh
 !codex-proxy
 **/.ai-studio
+**/.deepseek-shell

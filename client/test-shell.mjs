@@ -87,7 +87,7 @@ try {
   await click('.submit')
   await page.waitForSelector('.desktop .dock')
   await shot('Desktop')
-  for (const title of ['访达', '备忘录', '终端', 'AI 工作台', '系统设置']) {
+  for (const title of ['访达', '备忘录', '终端', 'DeepSeek', '系统设置']) {
     await click('nav [title="' + title + '"]')
     assert.equal(await focused.getAttribute('aria-label'), title)
     await focused.locator('main').waitFor()

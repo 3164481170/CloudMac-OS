@@ -19,6 +19,9 @@ const keys: Record<string, string> = {
   '~': '~',
 }
 export default function Terminal() {
+  return <TerminalView />
+}
+export function TerminalView({ endpoint = 'terminal' }: { endpoint?: 'terminal' | 'deepseek' }) {
   const { mode } = useDeviceMode()
   const box = useRef<HTMLDivElement>(null),
     term = useRef<XTerm | null>(null)
@@ -43,7 +46,7 @@ export default function Terminal() {
     const fit = new FitAddon()
     x.loadAddon(fit)
     x.open(node)
-    const ws = socket('terminal')
+    const ws = socket(endpoint)
     let timer: number,
       exited = false,
       disposed = false
@@ -93,7 +96,7 @@ export default function Terminal() {
       x.dispose()
       term.current = null
     }
-  }, [retry])
+  }, [retry, endpoint])
   return (
     <main className="terminal h-full flex flex-col text-white bg-[#10141e]">
       {status && (

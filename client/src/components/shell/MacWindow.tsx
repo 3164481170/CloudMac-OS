@@ -4,7 +4,7 @@ import { Minus, Plus, X, ChevronLeft, Maximize2, Copy } from 'lucide-react'
 import { appById, type Size } from '../../registry/apps'
 import type { DeviceMode } from '../../hooks/useDeviceMode'
 import { useWindowStore, type AppWindow } from '../../store/windows'
-import { Suspense } from 'react'
+import { Suspense, useState } from 'react'
 
 interface Props {
   win: AppWindow
@@ -25,6 +25,7 @@ export function MacWindow({ win, mode, area, active, onTasks }: Props) {
   } = useWindowStore()
   const { id, appId, position, size, isMaximized, isMinimized, zIndex, title } = win
   const app = appById(appId)
+  const [actions, setActions] = useState<HTMLDivElement | null>(null)
   const desktop = mode === 'desktop',
     phone = mode === 'phone'
   const full = isMaximized || !desktop
@@ -97,8 +98,17 @@ export function MacWindow({ win, mode, area, active, onTasks }: Props) {
               主屏
             </button>
           )}
-          <b className="absolute left-1/2 -translate-x-1/2 pointer-events-none">{title}</b>
+          <b
+            className={
+              appId === 'deepseek' && !desktop
+                ? 'hidden min-[440px]:block'
+                : 'absolute left-1/2 -translate-x-1/2 pointer-events-none'
+            }
+          >
+            {title}
+          </b>
           <div className="flex">
+            <div ref={setActions} className="flex items-center" />
             {app.allowMultiple && (
               <button title="新窗口" onClick={() => openApp(appId, true)}>
                 <Plus size={19} />
@@ -113,7 +123,7 @@ export function MacWindow({ win, mode, area, active, onTasks }: Props) {
         </div>
         <div className="flex-1 min-h-0 overflow-hidden">
           <Suspense fallback={<p className="p-5">正在载入…</p>}>
-            <app.component revealPath={win.revealPath} />
+            <app.component revealPath={win.revealPath} actions={actions} />
           </Suspense>
         </div>
         {phone && (

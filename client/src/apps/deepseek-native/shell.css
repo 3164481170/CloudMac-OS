@@ -1,0 +1,202 @@
+.ds-shell {
+  --bg: #fff;
+  --line: #dce2ee;
+  --ink: #182339;
+  --mute: #64718a;
+  --wash: #eff3f9;
+  --blue: #325bea;
+  height: 100%;
+  position: relative;
+  color: var(--ink);
+  background: var(--bg);
+}
+.dark .ds-shell {
+  --bg: #212633;
+  --ink: #f4f6fc;
+  --line: #434b60;
+  --mute: #afb9ce;
+  --wash: #161c28;
+  --blue: #8baaff;
+}
+.ds-dimmer,
+.ds-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: auto;
+  padding: 16px;
+  background: var(--wash);
+}
+.ds-dimmer {
+  background: radial-gradient(ellipse at 50% 5%, #709bff24, transparent 72%), var(--wash);
+}
+.ds-status {
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  text-align: center;
+}
+:is(.ds-dimmer, .ds-status) button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 9px;
+  min-height: 36px;
+  padding: 5px 13px;
+  font-weight: 550;
+  color: var(--blue);
+}
+:is(.ds-dimmer, .ds-status) button:hover {
+  background: #728eee17;
+}
+:is(.ds-dimmer, .ds-status) button:disabled {
+  opacity: 0.55;
+}
+.ds-dimmer form {
+  margin: auto;
+  width: min(100%, 426px);
+  padding: 24px;
+  border-radius: 20px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  box-shadow: 0 16px 44px #11286612;
+  line-height: 1.55;
+  font-size: 13px;
+}
+.ds-dimmer header,
+.ds-modes,
+.ds-dimmer footer,
+.ds-port,
+.ds-key {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.ds-dimmer header > span {
+  padding: 10px;
+  border-radius: 13px;
+  color: white;
+  background: linear-gradient(140deg, #65aeff, #3656ec);
+  box-shadow: 0 5px 12px #406be825;
+}
+.ds-dimmer header button {
+  margin-left: auto;
+  padding: 6px;
+  color: var(--mute);
+}
+.ds-dimmer h2 {
+  font-size: 17px;
+  font-weight: 650;
+}
+.ds-dimmer p,
+.ds-dimmer small {
+  font-size: 12px;
+  color: var(--mute);
+  font-weight: 400;
+}
+.ds-dimmer form > p {
+  margin-top: 12px;
+}
+.ds-dimmer p[role='alert'] {
+  color: #db514d;
+}
+.ds-modes {
+  background: var(--wash);
+  padding: 4px;
+  border-radius: 12px;
+  gap: 4px;
+  margin: 21px 0 16px;
+}
+.ds-modes button {
+  flex: 1;
+  color: var(--mute);
+}
+.ds-modes button[aria-pressed='true'] {
+  background: var(--bg);
+  color: var(--blue);
+  box-shadow: 0 1px 5px #1b2b4821;
+}
+.ds-dimmer label {
+  display: block;
+  margin-top: 14px;
+  font-weight: 550;
+}
+.ds-dimmer small {
+  margin-left: 7px;
+}
+.ds-dimmer label > input,
+.ds-port,
+.ds-key {
+  width: 100%;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 0 12px;
+  height: 40px;
+}
+.ds-dimmer input {
+  background: none;
+  outline: none;
+  width: 100%;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--ink);
+  user-select: text;
+}
+.ds-dimmer label > input:focus,
+.ds-port:focus-within,
+.ds-key:focus-within {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px #527bff19;
+}
+.ds-port span,
+.ds-key svg {
+  flex: none;
+  color: var(--mute);
+}
+.ds-port span {
+  font:
+    14px ui-monospace,
+    monospace;
+}
+.ds-dimmer .ds-clear {
+  padding: 2px 0;
+  font-size: 12px;
+  min-height: 26px;
+}
+.ds-dimmer footer {
+  margin-top: 19px;
+  justify-content: flex-end;
+}
+.ds-dimmer button[type='submit'] {
+  background: #335be6;
+  color: white;
+  min-height: 40px;
+  padding-inline: 20px;
+}
+.ds-dimmer button[type='submit']:hover {
+  background: #284ac8;
+}
+@media (max-width: 600px) {
+  .ds-dimmer {
+    padding: 9px;
+  }
+  .ds-dimmer form {
+    padding: 17px;
+  }
+  .ds-dimmer input {
+    font-size: 16px;
+  }
+  .ds-dimmer button {
+    min-height: 42px;
+  }
+  .ds-dimmer header > span {
+    display: none;
+  }
+  .ds-dimmer button[type='submit'] {
+    flex: 1;
+  }
+}

@@ -1,4 +1,4 @@
-import { aiStudio } from './routes/ai-studio.js'
+import { deepseekShell } from './routes/deepseek-shell.js'
 import { project } from './db/index.js'
 import Fastify from 'fastify'
 import websocket from '@fastify/websocket'
@@ -13,7 +13,7 @@ import { noteRoutes } from './routes/notes.js'
 import { settingsRoutes } from './routes/settings.js'
 import { terminal } from './routes/terminal.js'
 import { events } from './routes/events.js'
-const app = Fastify({ routerOptions: { maxParamLength: 128 } })
+const app = Fastify({ forceCloseConnections: true, routerOptions: { maxParamLength: 128 } })
 await app.register(websocket, { options: { maxPayload: 1024 * 1024 } })
 app.setErrorHandler((err: any, req, res) => {
   const status =
@@ -58,7 +58,7 @@ await app.register(async (api) => {
     return { success: true, data: payload }
   })
   await auth(api)
-  aiStudio(api)
+  deepseekShell(api)
   await files(api)
   noteRoutes(api)
   settingsRoutes(api)
@@ -68,3 +68,6 @@ await app.register(async (api) => {
 const root = resolve(project, 'client/dist')
 if (existsSync(root)) await app.register(assets, { root })
 await app.listen({ host: process.env.HOST || '127.0.0.1', port: Number(process.env.PORT || 3000) })
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.once(signal, () => void app.close())
+}

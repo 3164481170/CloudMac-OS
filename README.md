@@ -86,7 +86,7 @@ CHROMIUM_PATH=/usr/bin/chromium npm run test:shell -w client
 
 ## HTTPS 和 WebSocket
 
-在同机反代场景，设置 `CLOUDMAC_PORT=127.0.0.1:3000` 与 `COOKIE_SECURE=true` 后重新执行 `docker compose up -d`。替换域名和证书路径。代理应保留浏览器的 Host 与 Origin，支持 /ws/terminal 和 /api/events 的 Upgrade。出现“来源无效”时检查外部协议、域名和端口。
+在同机反代场景，设置 `CLOUDMAC_PORT=127.0.0.1:3000` 与 `COOKIE_SECURE=true` 后重新执行 `docker compose up -d`。替换域名和证书路径。代理应保留浏览器的 Host 与 Origin，支持 /ws/terminal、/api/events、/api/deepseek-shell/tui 和 /api/deepseek-proxy/ 下的 WebSocket Upgrade。出现“来源无效”时检查外部协议、域名和端口。
 
 ### Caddy
 
@@ -183,21 +183,18 @@ codex
 - 连接断开会销毁 PTY。“重新连接”创建新 Shell。已安装的 CLI 和持久化配置仍在，未结束的交互进程不会恢复。容器重建不保留未挂载目录内的改动。
 - Codex 可以使用服务账号的文件权限。运行前确认当前目录和工作区的信任范围。更新 CLI 可执行 `npm install -g @openai/codex@latest`。
 
-## AI 工作台
+## DeepSeek 原生界面
 
-从 Dock 或手机主屏打开 **AI 工作台**。右上角的设置可保存密钥、模型、命令和审批选项。输入 `@` 可搜索并插入工作区文件路径，文件内容由工具按需读取。切换引擎或目录会清空当前对话。内置引擎最多保留最近 6 组问答作为上下文，关闭窗口后不保留会话。每次外部 CLI 请求会新建一个进程。
+从 Dock 或手机主屏打开 **DeepSeek**。首次打开时选择原版 Web 页面或终端 TUI。CloudMac 提供窗口、进程管理和本地转发，Harness 需要另行安装。旧版 AI 工作台的文件保留在 `DATA_DIR/.ai-studio`，不会自动导入旧密钥、命令或会话。
 
-- **DeepSeek Harness** 默认直连 `https://api.deepseek.com/chat/completions`。填写 API Key，选择 `deepseek-chat` 或 `deepseek-reasoner`，点击“测试连接”后保存。测试会消耗少量额度。基础地址不含 `/chat/completions`，仅允许 HTTPS 或本机回环 HTTP。更换服务来源时需重新输入密钥。
-- **自定义 CLI Harness** 使用服务账号可运行的命令，例如 `python3 /opt/harness.py --task {prompt}`。请将 `{prompt}` 作为单独参数，省略时自动追加任务文本。支持标准输出、错误输出和标准输入上的 `[y/n]` 或 `(yes/no)` 交互。需要全屏终端的应用请从“终端”打开。
-- **Codex CLI** 使用 `codex exec` 非交互模式，沿用本机 Codex 授权和权限策略。首次授权见上一节。局部代理字段只作用于两种外部 CLI 的子进程，留空时 Codex 仍使用容器包装脚本的设置。
+- **Web 网页**。填写原版 Web 服务监听的本地端口（例如 `8080`）。已有服务可留空启动命令。需要自动拉起时，填写可在服务账号下执行的前台命令，无需追加 `&`。打开窗口或刷新时先检测端口，未监听才执行命令，最多等待 20 秒。启动进程收到 `HOST=127.0.0.1` 和所选 `PORT`，请确保程序实际使用该端口。标题栏可刷新页面、在新标签页打开原版页面、重新配置。
+- **终端 TUI**。填写已安装的命令（例如 `deepseek-harness`）和工作目录。默认使用服务端 `WORKSPACE_DIR`，例如 `/workspace/cloudmac-data/workspace`。CloudMac 在指定目录直接启动 PTY，保留原版终端交互、窗口尺寸同步和移动端快捷键。关闭窗口或断开连接会结束 PTY，重新连接会重新执行命令。
+- **Docker**。回环地址和工作目录都以 CloudMac 容器为准。默认工作区为 `/data/workspace`。需在同一容器内安装程序或通过共享网络命名空间运行服务，无需将 Harness 端口发布到公网。
+- **环境变量**。界面可填写 `DEEPSEEK_API_KEY`。配置保存在 `DATA_DIR/.deepseek-shell/config.json`，文件权限为 600。环境变量在磁盘上明文保存，接口只返回掩码。请保护数据目录和备份，勿在启动命令中直接填写密钥。环境变量只注入新启动的进程，已运行的外部服务需自行配置。
 
-工作目录默认取 `WORKSPACE_DIR`，可手动选择其父目录（不会选择系统根目录）。例如 `/workspace/cloudmac-data/workspace` 可切换到 `/workspace/cloudmac-data`。Compose 环境对应 `/data/workspace` 和 `/data`，只能访问容器内已有的挂载。工作区内的文件修改可以通过 Diff 卡片定位到访达。
+**只连接可信服务**。Web 页面通过 CloudMac 同源路径加载，具有同源页面权限。启动命令具有服务账号权限。代理固定转发到本机回环地址，不向上游发送 CloudMac 登录 Cookie。它会移除禁止嵌入的响应头，保留其他 CSP 指令，并为缺少 base 标签的 HTML 头部补充代理前缀。若 Harness 使用以斜杠开头的固定资源、API 或 WebSocket 路径，请将原程序的公开基础路径配置为 `/api/deepseek-proxy/`。CloudMac 不改写原程序的 JavaScript。
 
-**权限和数据**。配置以明文保存在 `DATA_DIR/.ai-studio/config.json`，文件权限为 600。接口只返回掩码密钥。保护好服务账号和数据备份。内置文件工具跳过链接、常见私密目录和环境变量文件。模型会收到任务文本和工具返回内容，请检查工作目录内是否包含不应发送给第三方的数据。工作目录不能隔离 Shell 或外部 CLI，它们拥有服务账号的真实权限。请仅配置可信命令并保留默认审批开关。关闭开关后，内置工具可直接修改文件和运行命令。
-
-内置引擎每个任务最多调用 15 轮工具。默认每次写文件、执行命令前都要确认。单条命令超时 30 秒，外部 CLI 超时 10 分钟，等待审批超时 3 分钟。停止、关闭窗口或注销会取消当前任务，已完成的修改仍然保留。
-
-工作台接口位于 `/api/ai-studio`，沿用登录鉴权。聊天通过 POST SSE 返回事件流，反向代理应关闭该路径的响应缓冲。开发环境完成构建后执行 `npm run test:ai -w client`，使用 Chromium、本机模拟服务和临时工作区验证，无需真实模型密钥。
+切换配置会断开旧连接并停止 CloudMac 管理的 Web 进程。已由外部启动的进程不受影响。关闭 Web 窗口后服务继续运行，之后打开会复用。开发环境构建后可用 `npm run test:deepseek -w client` 运行本地测试服务与 Chromium 集成测试，无需实际 API Key。
 
 ## 应用与扩展
 
@@ -232,7 +229,7 @@ export default function Hello() {
 },
 ```
 
-id 必须唯一。手机 Dock 仅显示前四个固定应用，新应用仍会出现在主屏。外壳位于 client/src/components/shell，登录、外观和窗口分别由 client/src/store 中的 auth、system 和 windows 管理。HTTP 请求用 client/src/api 的 api 函数，跨端类型放在 shared/src/index.ts，新增受保护路由在 server/src/index.ts 的 auth(api) 之后注册。
+id 必须唯一。固定应用同时显示在手机 Dock 和主屏。外壳位于 client/src/components/shell，登录、外观和窗口分别由 client/src/store 中的 auth、system 和 windows 管理。HTTP 请求用 client/src/api 的 api 函数，跨端类型放在 shared/src/index.ts，新增受保护路由在 server/src/index.ts 的 auth(api) 之后注册。
 
 三张风景图片来自 Unsplash，见[许可](https://unsplash.com/license)和原图 [星夜雪山](https://images.unsplash.com/photo-1519681393784-d120267933ba)、[静谧湖畔](https://images.unsplash.com/photo-1470770841072-f978cf4d019e)、[晨曦原野](https://images.unsplash.com/photo-1470252649378-9c29740c9fa8)。其余两张为本地 SVG 渐变壁纸。
 
@@ -257,6 +254,10 @@ JSON 成功响应为 `{"success":true,"data":...}`，失败响应为 `{"success"
 | DELETE | /api/notes/:id | 删除备忘录 |
 | GET、PUT | /api/settings | 读取或更新 wallpaper（0–4 或 HTTP(S) URL）和 theme（light、dark） |
 | WebSocket | /api/events | 推送备忘录和设置变动 |
+| GET、POST | /api/deepseek-shell/config | 读取或保存 mode（web、tui）、port、startCommand、cwd 和 envVars |
+| POST | /api/deepseek-shell/ensure-running | 检测 Web 端口，必要时启动并等待就绪 |
+| HTTP、WebSocket | /api/deepseek-proxy/* | 登录后访问本机 Web Harness，保留路径和查询参数 |
+| WebSocket | /api/deepseek-shell/tui | 在配置目录启动原生终端程序，使用下方终端帧格式 |
 | WebSocket | /ws/terminal | 一个连接对应一个 PTY，握手时验证 Cookie |
 
 终端采用 JSON 文本帧。客户端发送 `{"type":"input","data":"pwd\r"}` 或 `{"type":"resize","cols":100,"rows":32}`。行列范围为 1–65535 的整数。服务端返回 `{"type":"output","data":"..."}` 和 `{"type":"exit","code":0}`。PTY 使用 TERM=xterm-256color、LANG=C.UTF-8。Shell 仅继承必要变量，启动目录是工作区。

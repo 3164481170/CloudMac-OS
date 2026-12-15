@@ -39,8 +39,15 @@ export const settingsApi = {
   get: () => api<SystemSettings>('settings'),
   put: (patch: Partial<SystemSettings>) => api<SystemSettings>('settings', patch, 'PUT'),
 }
-export function socket(path: 'events' | 'terminal') {
-  const url = new URL(path === 'terminal' ? '/ws/terminal' : '/api/events', location.href)
+export function socket(path: 'events' | 'terminal' | 'deepseek') {
+  const url = new URL(
+    path === 'terminal'
+      ? '/ws/terminal'
+      : path === 'deepseek'
+        ? '/api/deepseek-shell/tui'
+        : '/api/events',
+    location.href,
+  )
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
   return new WebSocket(url)
 }

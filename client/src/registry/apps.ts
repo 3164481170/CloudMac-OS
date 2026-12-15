@@ -13,7 +13,7 @@ export interface AppDefinition {
   name: string
   icon: LucideIcon
   color?: string
-  component: ComponentType<{ revealPath?: string }>
+  component: ComponentType<{ revealPath?: string; actions?: HTMLDivElement | null }>
   defaultSize: Size
   minSize: Size
   pinToDock: boolean
@@ -54,11 +54,11 @@ export const apps: AppDefinition[] = [
     allowMultiple: true,
   },
   {
-    id: 'ai-studio',
-    name: 'AI 工作台',
+    id: 'deepseek',
+    name: 'DeepSeek',
     icon: Sparkles,
-    color: 'linear-gradient(145deg,#8fcaff,#6356ed 58%,#4433af)',
-    component: lazy(() => import('../apps/ai-studio')),
+    color: 'linear-gradient(145deg,#68b9ff,#4469fa 58%,#2049d6)',
+    component: lazy(() => import('../apps/deepseek-native')),
     defaultSize: { width: 930, height: 660 },
     minSize: { width: 360, height: 380 },
     pinToDock: true,
