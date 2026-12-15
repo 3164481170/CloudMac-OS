@@ -13,6 +13,7 @@ import { noteRoutes } from './routes/notes.js'
 import { settingsRoutes } from './routes/settings.js'
 import { terminal } from './routes/terminal.js'
 import { events } from './routes/events.js'
+import { preview } from './routes/preview.js'
 const app = Fastify({ forceCloseConnections: true, routerOptions: { maxParamLength: 128 } })
 await app.register(websocket, { options: { maxPayload: 1024 * 1024 } })
 app.setErrorHandler((err: any, req, res) => {
@@ -58,6 +59,7 @@ await app.register(async (api) => {
     return { success: true, data: payload }
   })
   await auth(api)
+  preview(api)
   deepseekShell(api)
   await files(api)
   noteRoutes(api)

@@ -1,5 +1,6 @@
 import { lazy, type ComponentType } from 'react'
 import {
+  Compass,
   Folder,
   NotebookPen,
   SquareTerminal,
@@ -63,6 +64,17 @@ export const apps: AppDefinition[] = [
     minSize: { width: 360, height: 380 },
     pinToDock: true,
     allowMultiple: false,
+  },
+  {
+    id: 'safari',
+    name: 'Safari 浏览器',
+    icon: Compass,
+    color: 'linear-gradient(145deg,#63b8ff,#1e6ff2 55%,#1148c4)',
+    component: lazy(() => import('../apps/safari')),
+    defaultSize: { width: 1020, height: 680 },
+    minSize: { width: 320, height: 340 },
+    pinToDock: true,
+    allowMultiple: true,
   },
   {
     id: 'settings',

@@ -51,7 +51,10 @@ export function openPty(
     socket.close()
   })
   socket.once('close', () => {
-    if (!exited) term.kill('SIGKILL')
+    if (exited) return
+    // Windows ConPTY 的 kill() 不接受信号名，传信号会直接抛异常并拖垮服务
+    if (process.platform === 'win32') term.kill()
+    else term.kill('SIGKILL')
   })
   socket.on('message', (buf) => {
     try {
