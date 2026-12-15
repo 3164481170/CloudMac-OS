@@ -9,11 +9,14 @@ import {
   Layers,
   Plus,
   RotateCw,
+  ShieldAlert,
   Trash2,
   X,
 } from 'lucide-react'
+import { api } from '../../api'
 import './safari.css'
 
+type FrameCheck = { frameable: boolean | null; reason: string; finalUrl: string }
 type Tab = {
   id: string
   title: string
@@ -207,6 +210,7 @@ export default function Safari() {
   const [draft, setDraft] = useState('')
   const [tabsOpen, setTabsOpen] = useState(false)
   const [customBookmarks, setCustomBookmarks] = useState<Bookmark[]>(loadCustomBookmarks)
+  const [frameChecks, setFrameChecks] = useState<Record<string, FrameCheck>>({})
 
   const active = tabs.find((tab) => tab.id === activeId) ?? tabs[0]
   const activeIndex = Math.max(
@@ -227,6 +231,24 @@ export default function Safari() {
       /* 隐私模式或配额不足时忽略持久化失败 */
     }
   }, [customBookmarks])
+
+  // 打开外部网址前向服务端预检响应头：对方用 X-Frame-Options / CSP frame-ancestors 禁止嵌套时给出引导。
+  const activeUrl = active.url
+  useEffect(() => {
+    if (!/^https?:\/\//i.test(activeUrl)) return
+    if (frameChecks[activeUrl]) return
+    let alive = true
+    api<FrameCheck>('frame-check?url=' + encodeURIComponent(activeUrl))
+      .then((result) => {
+        if (alive) setFrameChecks((old) => ({ ...old, [activeUrl]: result }))
+      })
+      .catch(() => {
+        /* 检查失败时按未知处理：仍直接尝试加载 iframe */
+      })
+    return () => {
+      alive = false
+    }
+  }, [activeUrl])
 
   const bookmarks = useMemo(
     () => [...BUILTIN_BOOKMARKS, ...customBookmarks],
@@ -440,21 +462,46 @@ export default function Safari() {
             onAdd={addBookmark}
             onDelete={(id) => setCustomBookmarks((old) => old.filter((item) => item.id !== id))}
           />
+        ) : frameChecks[active.url]?.frameable === false ? (
+          <div className="safari-blocked">
+            <div className="safari-blocked-card">
+              <span className="safari-blocked-icon">
+                <ShieldAlert size={26} />
+              </span>
+              <h3>此站点禁止在窗口内嵌入</h3>
+              <p>{frameChecks[active.url].reason || '对方站点限制了 iframe 嵌套'}，因此无法在 Safari 窗口内显示。</p>
+              <button type="button" className="safari-blocked-open" onClick={openExternal}>
+                <ExternalLink size={16} />
+                在外部新标签页打开
+              </button>
+              <small>{active.url}</small>
+            </div>
+          </div>
         ) : (
-          <iframe
-            key={active.id + ':' + active.refreshKey}
-            className="safari-frame"
-            src={active.url}
-            title={active.title}
-            onLoad={(e) => {
-              try {
-                const title = e.currentTarget.contentDocument?.title?.trim()
-                if (title) patchTab(active.id, (tab) => (tab.title === title ? tab : { ...tab, title }))
-              } catch {
-                /* 跨域页面无法读取标题，保留根据地址推断的标题 */
-              }
-            }}
-          />
+          <div className="safari-page">
+            {/^https?:\/\//i.test(active.url) && (
+              <p className="safari-tip">
+                <Globe size={12} />
+                第三方站点可能禁止窗口内嵌；若页面空白或显示「拒绝连接」，请点右上角
+                <ExternalLink size={12} />
+                在新标签页打开。
+              </p>
+            )}
+            <iframe
+              key={active.id + ':' + active.refreshKey}
+              className="safari-frame"
+              src={active.url}
+              title={active.title}
+              onLoad={(e) => {
+                try {
+                  const title = e.currentTarget.contentDocument?.title?.trim()
+                  if (title) patchTab(active.id, (tab) => (tab.title === title ? tab : { ...tab, title }))
+                } catch {
+                  /* 跨域页面无法读取标题，保留根据地址推断的标题 */
+                }
+              }}
+            />
+          </div>
         )}
       </div>
     </div>
