@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,14 +9,11 @@ import {
   Layers,
   Plus,
   RotateCw,
-  ShieldAlert,
   Trash2,
   X,
 } from 'lucide-react'
-import { api } from '../../api'
 import './safari.css'
 
-type FrameCheck = { frameable: boolean | null; reason: string; finalUrl: string }
 type Tab = {
   id: string
   title: string
@@ -49,9 +46,29 @@ function createTab(): Tab {
 
 const LOCAL_WITH_HOST = /^(?:https?:\/\/)?(?:localhost|127\.0\.0\.1):(\d{1,5})([/?#][^\s]*)?$/i
 const LOCAL_PORT_ONLY = /^:(\d{1,5})([/?#][^\s]*)?$/
+const DOMAIN_LIKE = /^(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}(?::\d+)?(?:[/?#]\S*)?$/
+const IPV4_LIKE = /^\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?:[/?#]\S*)?$/
 
-/** 地址栏归一化：:5173 / localhost:5173 / 127.0.0.1:5173 → /api/preview/5173/...；其它无协议地址补 https://。 */
-export function normalizeAddress(raw: string): string {
+const SEARCH_ENGINES = [
+  { id: 'baidu', name: '百度', url: 'https://www.baidu.com/s?wd=' },
+  { id: 'bing', name: '必应', url: 'https://www.bing.com/search?q=' },
+  { id: 'google', name: 'Google', url: 'https://www.google.com/search?q=' },
+] as const
+type EngineId = (typeof SEARCH_ENGINES)[number]['id']
+const ENGINE_KEY = 'cloudmac.safari.engine'
+
+function loadEngine(): EngineId {
+  try {
+    const saved = localStorage.getItem(ENGINE_KEY)
+    if (saved && SEARCH_ENGINES.some((item) => item.id === saved)) return saved as EngineId
+  } catch {
+    /* ignore */
+  }
+  return 'baidu'
+}
+
+/** 地址栏归一化：:5173 / localhost:5173 → /api/preview/5173/...；域名补 https://；其余文字走内置搜索引擎。 */
+export function normalizeAddress(raw: string, engine: EngineId = 'baidu'): string {
   const value = raw.trim()
   if (!value) return ''
   const match = LOCAL_WITH_HOST.exec(value) ?? LOCAL_PORT_ONLY.exec(value)
@@ -63,7 +80,16 @@ export function normalizeAddress(raw: string): string {
     }
   }
   if (/^https?:\/\//i.test(value) || value.startsWith('/')) return value
-  return 'https://' + value
+  if (DOMAIN_LIKE.test(value) || IPV4_LIKE.test(value)) return 'https://' + value
+  const template = SEARCH_ENGINES.find((item) => item.id === engine)?.url ?? SEARCH_ENGINES[0].url
+  return template + encodeURIComponent(value)
+}
+
+// 外部网页经 CloudMac 同源代理加载（服务端去掉嵌套限制并注入链接拦截脚本），本地预览保持直连代理路径。
+function frameSource(url: string) {
+  if (!url) return ''
+  if (url.startsWith('/')) return url
+  return '/api/web-nav?url=' + encodeURIComponent(url)
 }
 
 function titleFor(url: string) {
@@ -97,11 +123,15 @@ function loadCustomBookmarks(): Bookmark[] {
 
 function StartPage({
   bookmarks,
+  engine,
+  onEngine,
   onOpen,
   onAdd,
   onDelete,
 }: {
   bookmarks: Bookmark[]
+  engine: EngineId
+  onEngine: (engine: EngineId) => void
   onOpen: (url: string) => void
   onAdd: (name: string, url: string) => void
   onDelete: (id: string) => void
@@ -111,7 +141,7 @@ function StartPage({
   const [error, setError] = useState('')
   function submit(event: FormEvent) {
     event.preventDefault()
-    const url = normalizeAddress(address)
+    const url = normalizeAddress(address, engine)
     if (!url) {
       setError('请输入书签地址')
       return
@@ -132,6 +162,20 @@ function StartPage({
             <h2>起始页</h2>
             <p>快速打开本地端口预览与常用文档</p>
           </div>
+          <label className="safari-engine">
+            搜索引擎
+            <select
+              aria-label="搜索引擎"
+              value={engine}
+              onChange={(e) => onEngine(e.target.value as EngineId)}
+            >
+              {SEARCH_ENGINES.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
         <h3>书签</h3>
         <div className="safari-bookmarks">
@@ -210,7 +254,8 @@ export default function Safari() {
   const [draft, setDraft] = useState('')
   const [tabsOpen, setTabsOpen] = useState(false)
   const [customBookmarks, setCustomBookmarks] = useState<Bookmark[]>(loadCustomBookmarks)
-  const [frameChecks, setFrameChecks] = useState<Record<string, FrameCheck>>({})
+  const [engine, setEngine] = useState<EngineId>(loadEngine)
+  const iframeRef = useRef<HTMLIFrameElement | null>(null)
 
   const active = tabs.find((tab) => tab.id === activeId) ?? tabs[0]
   const activeIndex = Math.max(
@@ -232,23 +277,27 @@ export default function Safari() {
     }
   }, [customBookmarks])
 
-  // 打开外部网址前向服务端预检响应头：对方用 X-Frame-Options / CSP frame-ancestors 禁止嵌套时给出引导。
-  const activeUrl = active.url
   useEffect(() => {
-    if (!/^https?:\/\//i.test(activeUrl)) return
-    if (frameChecks[activeUrl]) return
-    let alive = true
-    api<FrameCheck>('frame-check?url=' + encodeURIComponent(activeUrl))
-      .then((result) => {
-        if (alive) setFrameChecks((old) => ({ ...old, [activeUrl]: result }))
-      })
-      .catch(() => {
-        /* 检查失败时按未知处理：仍直接尝试加载 iframe */
-      })
-    return () => {
-      alive = false
+    try {
+      localStorage.setItem(ENGINE_KEY, engine)
+    } catch {
+      /* ignore */
     }
-  }, [activeUrl])
+  }, [engine])
+
+  // 被代理页面加载后通过 postMessage 回传真实标题（沙箱里无法直接读 contentDocument.title）。
+  useEffect(() => {
+    function onMessage(event: MessageEvent) {
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return
+      const data = event.data as { type?: string; title?: string } | null
+      if (!data || data.type !== 'cloudmac-webnav' || typeof data.title !== 'string') return
+      const title = data.title.trim()
+      if (!title) return
+      patchTab(activeId, (tab) => (tab.title === title ? tab : { ...tab, title }))
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [activeId])
 
   const bookmarks = useMemo(
     () => [...BUILTIN_BOOKMARKS, ...customBookmarks],
@@ -264,7 +313,7 @@ export default function Safari() {
   }
 
   function navigateTo(id: string, rawTarget: string, alreadyNormalized = false) {
-    const target = alreadyNormalized ? rawTarget.trim() : normalizeAddress(rawTarget)
+    const target = alreadyNormalized ? rawTarget.trim() : normalizeAddress(rawTarget, engine)
     patchTab(id, (tab) => {
       if (target === tab.url) return { ...tab, refreshKey: tab.refreshKey + 1 }
       const history = [...tab.history.slice(0, tab.historyIndex + 1), target]
@@ -401,7 +450,7 @@ export default function Safari() {
             <input
               aria-label="地址"
               inputMode="url"
-              placeholder="输入网址，或 localhost:5173 / :5173"
+              placeholder="输入网址或搜索内容，如 :5173 / 天气"
               value={draft}
               spellCheck={false}
               autoCapitalize="off"
@@ -458,46 +507,37 @@ export default function Safari() {
         {active.url === '' ? (
           <StartPage
             bookmarks={bookmarks}
+            engine={engine}
+            onEngine={setEngine}
             onOpen={(url) => navigateTo(active.id, url, true)}
             onAdd={addBookmark}
             onDelete={(id) => setCustomBookmarks((old) => old.filter((item) => item.id !== id))}
           />
-        ) : frameChecks[active.url]?.frameable === false ? (
-          <div className="safari-blocked">
-            <div className="safari-blocked-card">
-              <span className="safari-blocked-icon">
-                <ShieldAlert size={26} />
-              </span>
-              <h3>此站点禁止在窗口内嵌入</h3>
-              <p>{frameChecks[active.url].reason || '对方站点限制了 iframe 嵌套'}，因此无法在 Safari 窗口内显示。</p>
-              <button type="button" className="safari-blocked-open" onClick={openExternal}>
-                <ExternalLink size={16} />
-                在外部新标签页打开
-              </button>
-              <small>{active.url}</small>
-            </div>
-          </div>
         ) : (
           <div className="safari-page">
             {/^https?:\/\//i.test(active.url) && (
               <p className="safari-tip">
                 <Globe size={12} />
-                第三方站点可能禁止窗口内嵌；若页面空白或显示「拒绝连接」，请点右上角
+                外部页面经 CloudMac 代理加载；需要登录或安全验证的站点可能显示不全，可点右上角
                 <ExternalLink size={12} />
                 在新标签页打开。
               </p>
             )}
             <iframe
               key={active.id + ':' + active.refreshKey}
+              ref={iframeRef}
               className="safari-frame"
-              src={active.url}
+              src={frameSource(active.url)}
+              sandbox={
+                active.url.startsWith('/') ? undefined : 'allow-scripts allow-forms allow-modals'
+              }
               title={active.title}
               onLoad={(e) => {
                 try {
                   const title = e.currentTarget.contentDocument?.title?.trim()
                   if (title) patchTab(active.id, (tab) => (tab.title === title ? tab : { ...tab, title }))
                 } catch {
-                  /* 跨域页面无法读取标题，保留根据地址推断的标题 */
+                  /* 沙箱页面读不到标题，由代理页 postMessage 回传 */
                 }
               }}
             />
